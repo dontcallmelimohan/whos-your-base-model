@@ -25,7 +25,7 @@ def test_declared_relations_are_not_candidates(client):
 
 def test_confirm_adds_edge_to_completed_graph(client):
     _extract(client)
-    candidate = _candidates(client)["items"][0]
+    candidate = next(c for c in _candidates(client)["items"] if c["child_id"] == "someone/Merge-7B")
     relation_id = candidate["relation_id"]
 
     before = client.get(
@@ -50,8 +50,7 @@ def test_confirm_adds_edge_to_completed_graph(client):
 
 def test_reject_removes_from_completed_graph(client):
     _extract(client)
-    pending = _candidates(client, "pending")["items"]
-    candidate = pending[0] if pending else _candidates(client)["items"][0]
+    candidate = next(c for c in _candidates(client)["items"] if c["child_id"] == "someone/Merge-7B")
     relation_id = candidate["relation_id"]
 
     client.post(f"/api/relations/{relation_id}/reviews", json={"decision": "confirmed"})

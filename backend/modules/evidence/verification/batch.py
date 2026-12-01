@@ -1,55 +1,33 @@
-"""任务 4：本地批处理入口。
-
-实现后的用法（在 backend/ 下）：
-
-    python -m modules.evidence.verification.batch --snapshot demo-2026-11
-    python -m modules.evidence.verification.batch --snapshot demo-2026-11 --limit 50
-
-流程：候选关系逐条 ``judge.judge_relation`` → 结论为 support 且版本对齐时
-置为 confirmed（进入补全图）→ 重复运行不会重复加边（关系唯一键 + 状态幂等）。
-
-现在只留入口与参数解析，判定规则实现前显式失败，避免批处理静默跑空。
-"""
-
-from __future__ import annotations
-
+"""Verify local models in stable ID order. Each completed model commits independently."""
 import argparse
-import sys
+import json
+from contextlib import closing
 
 from shared import graph_read
 from shared.db import connect
-from shared.errors import ApiError, not_ready
+from shared.errors import invalid
+from .runs import verify
 
 
-def run_batch(snapshot_id: str | None = None, limit: int | None = None) -> dict:
-    """批处理一个快照内的候选关系。"""
-    raise not_ready(
-        "自动核验的本地批处理尚未实现（任务 4）",
-        {"snapshot_id": snapshot_id, "limit": limit, "stage": "batch"},
-    )
+def run_batch(snapshot_id=None, limit=None):
+    if limit is not None and limit < 1:
+        raise invalid("limit 必须为正数")
+    with closing(connect()) as conn:
+        sid = graph_read.get_snapshot(conn, snapshot_id)["id"]
+        summary = dict(snapshot_id=sid, scanned_models=0, created_candidates=0, created_evidence=0)
+        rows = conn.execute("SELECT model_id FROM models WHERE snapshot_id=? AND ghost=0 "
+                            "ORDER BY model_id LIMIT ?", (sid, limit if limit is not None else -1))
+        for (model,) in rows:
+            run = verify(conn, sid, model, online=False)
+            summary["scanned_models"] += 1
+            for count in ("created_candidates", "created_evidence"):
+                summary[count] += run[count]
+        return summary
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="对快照内的候选关系做批量核验与补全")
-    parser.add_argument("--snapshot", default=None, help="快照 ID，缺省用最新快照")
-    parser.add_argument("--limit", type=int, default=None, help="最多处理多少条候选")
-    args = parser.parse_args(argv)
-
-    conn = connect()
-    try:
-        snapshot = graph_read.get_snapshot(conn, args.snapshot)
-        summary = run_batch(snapshot["id"], args.limit)
-    except ApiError as exc:
-        print(f"[{exc.code}] {exc.message}", file=sys.stderr)
-        if exc.detail:
-            print(f"  detail: {exc.detail}", file=sys.stderr)
-        return 2
-    finally:
-        conn.close()
-
-    print(summary)
-    return 0
-
-
-if __name__ == "__main__":  # pragma: no cover
-    raise SystemExit(main())
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="本地快照批量核验")
+    parser.add_argument("--snapshot")
+    parser.add_argument("--limit", type=int)
+    args = parser.parse_args()
+    print(json.dumps(run_batch(args.snapshot, args.limit), ensure_ascii=False))

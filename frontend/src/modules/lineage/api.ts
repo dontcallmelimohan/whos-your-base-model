@@ -37,6 +37,7 @@ export interface GraphResponse {
 
 export const fetchGraph = (params: {
   model_id: string
+  snapshot_id?: string
   direction?: Direction
   depth?: number
   relation_type?: string

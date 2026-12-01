@@ -1,3 +1,5 @@
+import type { EvidenceItem } from '@/shared/types'
+
 /**
  * 证据字段与样例响应（任务 3 维护，任务 4 消费）。
  *
@@ -17,14 +19,15 @@ export const SOURCE_TYPE_LABEL: Record<EvidenceSourceType, string> = {
 }
 
 /** 来源读取状态：失败原因要显示给用户，不能笼统写「无证据」。 */
-export type SourceStatus = 'checked' | 'not_found' | 'access_denied' | 'timeout' | 'unsupported'
+export type SourceStatus = 'checked' | 'not_found' | 'access_denied' | 'timeout' | 'unsupported' | 'unreachable'
 
 export const SOURCE_STATUS_LABEL: Record<SourceStatus, string> = {
   checked: '已检查',
   not_found: '未找到',
   access_denied: '无权访问',
   timeout: '访问超时',
-  unsupported: '尚未支持',
+  unsupported: '无法解析',
+  unreachable: '来源不可访问',
 }
 
 export interface SourceFailure {
@@ -93,4 +96,23 @@ export const SAMPLE_SUPPORT: VerdictRecord = {
   rule_id: 'r_finetuned_from',
   rule_version: 'rules-v2',
   version_aligned: true,
+}
+
+export interface VerificationResult {
+  run_id: number
+  snapshot_id: string
+  model_id: string
+  parent_id: string | null
+  checked: string[]
+  failures: SourceFailure[]
+  insufficient_reason: InsufficientReason | null
+  parent_fields: { fields: Record<string, string[]>; revision: string }[]
+  relations: (VerdictRecord & { parent_id: string; relation_type: string; graph_status: string })[]
+  licenses: {
+    model_id: string
+    status: 'declared' | 'undeclared' | 'unreadable' | 'conflict'
+    declarations: { license?: string | string[]; license_name?: string; license_link?: string;
+                    source_path: string; revision: string | null }[]
+  }[]
+  evidence: (EvidenceItem & { version_aligned: boolean })[]
 }

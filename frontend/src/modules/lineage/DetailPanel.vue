@@ -12,6 +12,7 @@ const props = defineProps<{
   edge: GraphEdge | null
   nodes: GraphNode[]
   edges: GraphEdge[]
+  snapshot?: string
   root: string
 }>()
 
@@ -35,14 +36,6 @@ const related = computed(() => {
         otherNode: props.nodes.find((n) => n.id === (outgoing ? item.target : item.source)),
       }
     })
-})
-
-const edgeEnds = computed(() => {
-  if (!props.edge) return null
-  return {
-    source: props.nodes.find((n) => n.id === props.edge!.source),
-    target: props.nodes.find((n) => n.id === props.edge!.target),
-  }
 })
 
 function copy(text: string) {
@@ -117,9 +110,9 @@ function num(value: number | null | undefined): string {
           <dd><span class="badge badge-accent">{{ edge.type }}</span></dd>
           <dt>来源字段</dt>
           <dd><code>{{ edge.source_field ?? '—' }}</code></dd>
-          <dt>声明</dt>
+          <dt>核验</dt>
           <dd>
-            {{ edgeEnds?.source?.ghost ? '上游属性未收录' : '来自模型卡 base_model 标签' }}
+            <RouterLink :to="{ path: '/evidence', query: { model: edge.target, parent: edge.source, snapshot } }">查看关系证据 →</RouterLink>
           </dd>
         </dl>
       </section>

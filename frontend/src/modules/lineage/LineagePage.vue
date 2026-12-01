@@ -58,6 +58,7 @@ async function load(modelId = root.value) {
     query.value = modelId
     graph.value = await fetchGraph({
       model_id: modelId,
+      snapshot_id: typeof route.query.snapshot === 'string' ? route.query.snapshot : undefined,
       direction: direction.value,
       depth: depth.value,
       relation_type: relationType.value || undefined,
@@ -225,6 +226,7 @@ defineExpose({ load })
       />
 
       <DetailPanel
+        :snapshot="graph?.snapshot_id"
         :node="selectedNode"
         :edge="selectedEdge"
         :nodes="graph?.nodes ?? []"

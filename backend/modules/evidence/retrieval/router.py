@@ -5,7 +5,10 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+import sqlite3
+from fastapi import APIRouter, Depends
+from shared.db import get_conn
+from .pipeline import retrieve
 
 from modules.evidence.retrieval import extract
 from shared.contracts import ExtractionRequest, ExtractionResult
@@ -18,3 +21,10 @@ def run_extraction(payload: ExtractionRequest) -> ExtractionResult:
     """按规则扫本地模型卡，写入候选关系与证据片段（幂等）。"""
     result = extract.extract_candidates(payload.snapshot_id, payload.source)
     return ExtractionResult(**result)
+
+
+
+@router.get("/evidence/search")
+def search(model_id: str, snapshot_id: str | None = None, parent_id: str | None = None,
+           online: bool = True, conn: sqlite3.Connection = Depends(get_conn)):
+    return retrieve(conn, snapshot_id, model_id, parent_id, online)

@@ -6,14 +6,18 @@
  * 规则输出只是「候选」，不是结论；只有 confirmed 才会进入补全图。
  */
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import { errorText } from '@/shared/api'
 import type { CandidateItem, RelationDetail, ReviewDecision } from '@/shared/types'
 
 import { fetchCandidates, fetchRelation, fetchSnapshots, fetchSummary, postReview, runExtraction } from './api'
 
+import VerifyModel from './VerifyModel.vue'
+import type { Snapshot } from '@/shared/types'
 const router = useRouter()
+const route = useRoute()
+const snapshots = ref<Snapshot[]>([])
 
 const snapshotId = ref('')
 const status = ref<string>('pending')
@@ -105,7 +109,7 @@ async function decide(decision: ReviewDecision) {
 }
 
 function openInLineage(modelId: string) {
-  router.push({ path: '/lineage', query: { model: modelId, view: 'completed' } })
+  router.push({ path: '/lineage', query: { model: modelId, view: 'completed', snapshot: snapshotId.value } })
 }
 
 function statusBadge(value: string): string {
@@ -115,14 +119,10 @@ function statusBadge(value: string): string {
 async function pickSnapshot() {
   try {
     const list = await fetchSnapshots()
-    for (const item of list.items) {
-      const summary = await fetchSummary(item.id)
-      if (summary.total > 0) {
-        snapshotId.value = item.id
-        return
-      }
-    }
-    snapshotId.value = list.items[0]?.id ?? ''
+    snapshots.value = list.items
+    snapshotId.value = list.items.find(s => s.id === route.query.snapshot)?.id
+      ?? list.items.find(s => s.id.startsWith('modelbiome-') && s.id.endsWith('-cases'))?.id
+      ?? list.items[0]?.id ?? ''
   } catch {
     /* 忽略，走默认快照 */
   }
@@ -140,13 +140,12 @@ onMounted(async () => {
       <div>
         <h1>依赖核验</h1>
         <p class="lede">
-          规则从模型卡正文里找「声明字段没写」的上游，附上原文，由人判断。
-          只有确认为真的关系才会进入补全图。
+          核查直接上游，查看原文、来源版本与各仓库的许可证声明。
         </p>
       </div>
       <div class="row">
-        <span v-if="snapshotId" class="badge">{{ snapshotId }}</span>
-        <button :disabled="running" @click="extract">
+        <label>数据快照 <select v-model="snapshotId" @change="load"><option v-for="s in snapshots" :key="s.id" :value="s.id">{{ s.id }}</option></select></label>
+        <button v-if="snapshots.find(s => s.id === snapshotId)?.source === 'fixtures/seed.json'" :disabled="running" @click="extract">
           {{ running ? '抽取中…' : '运行抽取' }}
         </button>
       </div>
@@ -155,6 +154,8 @@ onMounted(async () => {
     <div v-if="error" class="alert alert-error">{{ error }}</div>
     <div v-if="notice" class="alert alert-info">{{ notice }}</div>
 
+    <VerifyModel :snapshot="snapshotId" @refresh="load" />
+    <details><summary>候选记录与人工复核</summary>
     <!-- 状态统计 -->
     <div v-if="summary" class="chips">
       <span class="badge badge-warn">待核验 {{ summary.pending ?? 0 }}</span>
@@ -176,7 +177,7 @@ onMounted(async () => {
     </div>
 
     <div v-if="!loading && !items.length" class="panel muted small">
-      没有候选。点右上角「运行抽取」从模型卡样例里生成，或切换上面的状态标签。
+      当前状态下没有候选关系。
     </div>
 
     <div class="evidence-body">
@@ -263,5 +264,6 @@ onMounted(async () => {
         <p v-else class="muted small" style="margin: 0">在左边选一条候选查看证据。</p>
       </div>
     </div>
+    </details>
   </section>
 </template>
