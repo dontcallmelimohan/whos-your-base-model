@@ -10,14 +10,15 @@ import type { GraphEdge, GraphNode } from './api'
 const props = defineProps<{
   node: GraphNode | null
   edge: GraphEdge | null
-  nodes: GraphNode[]
   edges: GraphEdge[]
   root: string
+  snapshotId?: string
 }>()
 
 const emit = defineEmits<{
   (e: 'close'): void
   (e: 'focus', id: string): void
+  (e: 'select-edge', id: string): void
 }>()
 
 const title = computed(() => (props.edge ? '关系' : '模型'))
@@ -32,17 +33,8 @@ const related = computed(() => {
         edge: item,
         outgoing,
         other: outgoing ? item.target : item.source,
-        otherNode: props.nodes.find((n) => n.id === (outgoing ? item.target : item.source)),
       }
     })
-})
-
-const edgeEnds = computed(() => {
-  if (!props.edge) return null
-  return {
-    source: props.nodes.find((n) => n.id === props.edge!.source),
-    target: props.nodes.find((n) => n.id === props.edge!.target),
-  }
 })
 
 function copy(text: string) {
@@ -98,7 +90,11 @@ function num(value: number | null | undefined): string {
             <span class="rel-type">{{ item.outgoing ? '下游' : '上游' }}</span>
             <span class="rel-arrow">{{ item.outgoing ? '→' : '←' }}</span>
             <code class="rel-target">{{ item.other }}</code>
-            <span class="badge rel-badge">{{ item.edge.type }}</span>
+            <button
+              class="badge rel-badge"
+              :aria-label="`查看 ${item.other} 的 ${item.edge.type} 关系`"
+              @click.stop="emit('select-edge', item.edge.id)"
+            >{{ item.edge.type }}</button>
           </li>
         </ul>
       </section>
@@ -117,11 +113,10 @@ function num(value: number | null | undefined): string {
           <dd><span class="badge badge-accent">{{ edge.type }}</span></dd>
           <dt>来源字段</dt>
           <dd><code>{{ edge.source_field ?? '—' }}</code></dd>
-          <dt>声明</dt>
-          <dd>
-            {{ edgeEnds?.source?.ghost ? '上游属性未收录' : '来自模型卡 base_model 标签' }}
-          </dd>
         </dl>
+        <RouterLink :to="{ name: 'evidence', query: { relation_id: edge.id, snapshot_id: snapshotId } }">
+          查看证据
+        </RouterLink>
       </section>
       </div>
     </Transition>

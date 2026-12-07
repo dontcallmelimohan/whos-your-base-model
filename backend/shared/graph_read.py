@@ -124,6 +124,49 @@ def neighbours(
     return conn.execute(sql, params).fetchall()
 
 
+def read_downstream_page(
+    conn: sqlite3.Connection,
+    snapshot_id: str,
+    parent_id: str,
+    view: str,
+    relation_type: str | None,
+    page_size: int,
+    after: str | None,
+) -> tuple[int, list[str], list[sqlite3.Row], str | None]:
+    """分页单位是下游模型；同一模型的多条关系随该模型一起返回。"""
+    where = f"snapshot_id = ? AND parent_id = ? AND {view_filter(view)}"
+    params: list[object] = [snapshot_id, parent_id]
+    if relation_type:
+        where += " AND relation_type = ?"
+        params.append(relation_type)
+
+    total = conn.execute(
+        f"SELECT COUNT(DISTINCT child_id) FROM relations WHERE {where}", params
+    ).fetchone()[0]
+
+    page_where = where
+    page_params = params.copy()
+    if after is not None:
+        page_where += " AND child_id > ?"
+        page_params.append(after)
+    page_rows = conn.execute(
+        f"SELECT DISTINCT child_id FROM relations WHERE {page_where} ORDER BY child_id LIMIT ?",
+        (*page_params, page_size + 1),
+    ).fetchall()
+    child_ids = [row["child_id"] for row in page_rows[:page_size]]
+    if not child_ids:
+        return total, [], [], None
+
+    placeholders = ",".join("?" for _ in child_ids)
+    edges = conn.execute(
+        f"SELECT * FROM relations WHERE {where} AND child_id IN ({placeholders})"
+        " ORDER BY child_id, relation_type",
+        (*params, *child_ids),
+    ).fetchall()
+    next_cursor = child_ids[-1] if len(page_rows) > page_size else None
+    return total, child_ids, edges, next_cursor
+
+
 def all_relations(
     conn: sqlite3.Connection, snapshot_id: str, view: str = "declared"
 ) -> list[sqlite3.Row]:

@@ -1,11 +1,10 @@
 /**
  * 局部图布局：根在中间，上游往左，下游往右。
  *
- * 不引布局库：节点数被服务端限制在 200 以内，按层排布足够，
- * 而且层次感比力导向更能体现「供应链方向」。
+ * 按层排布。加载下游分页时按已加载的顺序排布各批节点。
  */
 
-import type { GraphEdge, GraphNode, GraphResponse } from './api'
+import type { GraphEdge, GraphElements, GraphNode } from './api'
 
 export interface LaidOutNode extends GraphNode {
   x: number
@@ -30,16 +29,24 @@ const LEVEL_GAP = 128 // 层间额外留白
 const ROW_GAP = 20
 const PER_COLUMN = 8 // 一列最多放几个节点，多了往同一层的外侧折列
 
-export function layoutGraph(graph: GraphResponse, maxPerLevel = 8): Layout {
+export function layoutGraph(graph: GraphElements, maxPerLevel = 8): Layout {
   const byId = new Map(graph.nodes.map((node) => [node.id, node]))
   const level = new Map<string, number>([[graph.root, 0]])
+  const incident = new Map<string, GraphEdge[]>()
+  for (const edge of graph.edges) {
+    for (const id of [edge.source, edge.target]) {
+      const edges = incident.get(id) ?? []
+      edges.push(edge)
+      incident.set(id, edges)
+    }
+  }
 
   // 双向 BFS：走 parent 边往左（-1），走 child 边往右（+1）
   const queue: string[] = [graph.root]
-  while (queue.length) {
-    const current = queue.shift()!
+  for (let index = 0; index < queue.length; index++) {
+    const current = queue[index]
     const base = level.get(current) ?? 0
-    for (const edge of graph.edges) {
+    for (const edge of incident.get(current) ?? []) {
       let next: string | null = null
       let delta = 0
       if (edge.target === current && !level.has(edge.source)) {
@@ -70,12 +77,14 @@ export function layoutGraph(graph: GraphResponse, maxPerLevel = 8): Layout {
     groups.set(lv, list)
   }
 
-  // 每层只保留下载量最高的若干个，避免几十个下游把画布压成蚂蚁
+  // 普通局部图优先展示每层下载量最高的模型，分页图保留各批顺序。
   let hidden = 0
   for (const [lv, ids] of groups) {
     const cap = lv === 0 ? 1 : maxPerLevel
+    if (Number.isFinite(maxPerLevel)) {
+      ids.sort((a, b) => (downloads.get(b) ?? -1) - (downloads.get(a) ?? -1) || a.localeCompare(b))
+    }
     if (ids.length <= cap) continue
-    ids.sort((a, b) => (downloads.get(b) ?? -1) - (downloads.get(a) ?? -1) || a.localeCompare(b))
     hidden += ids.length - cap
     groups.set(lv, ids.slice(0, cap))
   }
@@ -84,7 +93,6 @@ export function layoutGraph(graph: GraphResponse, maxPerLevel = 8): Layout {
 
   const placed: LaidOutNode[] = []
   for (const [lv, ids] of [...groups.entries()].sort((a, b) => a[0] - b[0])) {
-    ids.sort((a, b) => (downloads.get(b) ?? -1) - (downloads.get(a) ?? -1) || a.localeCompare(b))
     // 同一层按 PER_COLUMN 折列：上游往外侧（更左），下游往外侧（更右）
     const chunks: string[][] = []
     for (let i = 0; i < ids.length; i += PER_COLUMN) chunks.push(ids.slice(i, i + PER_COLUMN))

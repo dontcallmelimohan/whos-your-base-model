@@ -5,8 +5,8 @@
  * 流程：跑抽取 → 候选列表 → 点开一条看原文 → 确认 / 驳回 / 保留未知 → 记录追加。
  * 规则输出只是「候选」，不是结论；只有 confirmed 才会进入补全图。
  */
-import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 
 import { errorText } from '@/shared/api'
 import type { CandidateItem, RelationDetail, ReviewDecision } from '@/shared/types'
@@ -14,6 +14,7 @@ import type { CandidateItem, RelationDetail, ReviewDecision } from '@/shared/typ
 import { fetchCandidates, fetchRelation, fetchSnapshots, fetchSummary, postReview, runExtraction } from './api'
 
 const router = useRouter()
+const route = useRoute()
 
 const snapshotId = ref('')
 const status = ref<string>('pending')
@@ -37,8 +38,11 @@ const statusTabs = [
 ]
 
 const activeCandidate = computed(() => detail.value?.relation ?? null)
+let listRequest = 0
+let detailRequest = 0
 
-async function load() {
+async function load(relationId?: string) {
+  const request = ++listRequest
   loading.value = true
   error.value = ''
   try {
@@ -46,25 +50,30 @@ async function load() {
       fetchCandidates({ status: status.value || undefined, page_size: 50, snapshot_id: snapshotId.value }),
       fetchSummary(snapshotId.value),
     ])
+    if (request !== listRequest) return
     items.value = list.items
     summary.value = counts as unknown as Record<string, number>
-    if (!items.value.length) detail.value = null
+    if (relationId) await select(relationId)
+    else if (!items.value.length) detail.value = null
     else if (!detail.value || !items.value.some((i) => i.relation_id === detail.value!.relation.relation_id)) {
       await select(items.value[0].relation_id)
     }
   } catch (err) {
-    error.value = errorText(err)
+    if (request === listRequest) error.value = errorText(err)
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 
 async function select(relationId: string) {
+  const request = ++detailRequest
   try {
-    detail.value = await fetchRelation(relationId)
+    const result = await fetchRelation(relationId)
+    if (request !== detailRequest) return
+    detail.value = result
     note.value = ''
   } catch (err) {
-    error.value = errorText(err)
+    if (request === detailRequest) error.value = errorText(err)
   }
 }
 
@@ -105,33 +114,45 @@ async function decide(decision: ReviewDecision) {
 }
 
 function openInLineage(modelId: string) {
-  router.push({ path: '/lineage', query: { model: modelId, view: 'completed' } })
+  router.push({ name: 'lineage', query: { model: modelId, view: 'completed', snapshot_id: snapshotId.value } })
 }
 
 function statusBadge(value: string): string {
   return { pending: 'badge-warn', confirmed: 'badge-ok', rejected: 'badge-danger' }[value] ?? ''
 }
 
-async function pickSnapshot() {
+async function pickSnapshot(): Promise<string> {
   try {
     const list = await fetchSnapshots()
     for (const item of list.items) {
       const summary = await fetchSummary(item.id)
-      if (summary.total > 0) {
-        snapshotId.value = item.id
-        return
-      }
+      if (summary.total > 0) return item.id
     }
-    snapshotId.value = list.items[0]?.id ?? ''
+    return list.items[0]?.id ?? ''
   } catch {
-    /* 忽略，走默认快照 */
+    return ''
   }
 }
 
-onMounted(async () => {
-  await pickSnapshot()
-  await load()
-})
+watch(
+  [() => route.query.relation_id, () => route.query.snapshot_id],
+  async ([relationId, requestedSnapshot], _, onCleanup) => {
+    if (route.name !== 'evidence') return
+    let active = true
+    onCleanup(() => { active = false })
+    const linkedId = typeof relationId === 'string' ? relationId : undefined
+    const resolvedSnapshot = typeof requestedSnapshot === 'string' && requestedSnapshot
+      ? requestedSnapshot
+      : await pickSnapshot()
+    if (!active) return
+    detailRequest++
+    detail.value = null
+    snapshotId.value = resolvedSnapshot
+    status.value = linkedId ? '' : 'pending'
+    await load(linkedId)
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
@@ -175,7 +196,7 @@ onMounted(async () => {
       </button>
     </div>
 
-    <div v-if="!loading && !items.length" class="panel muted small">
+    <div v-if="!loading && !items.length && !detail" class="panel muted small">
       没有候选。点右上角「运行抽取」从模型卡样例里生成，或切换上面的状态标签。
     </div>
 
@@ -230,6 +251,7 @@ onMounted(async () => {
           </p>
 
           <h3 class="section-label">证据</h3>
+          <p v-if="!detail.evidence.length" class="muted small">这条关系暂未收录原文证据。</p>
           <div v-for="item in detail.evidence" :key="item.id" class="quote">
             <blockquote>{{ item.quote }}</blockquote>
             <div class="quote-meta">
@@ -239,12 +261,16 @@ onMounted(async () => {
             </div>
           </div>
 
-          <h3 class="section-label" style="margin-top: 22px">核验</h3>
-          <textarea v-model="note" rows="3" placeholder="备注（会写进核验记录）"></textarea>
+          <template v-if="detail.relation.origin === 'candidate'">
+            <h3 class="section-label" style="margin-top: 22px">核验</h3>
+            <textarea v-model="note" rows="3" placeholder="备注（会写进核验记录）"></textarea>
+          </template>
           <div class="row" style="margin-top: 10px">
-            <button :disabled="saving" @click="decide('confirmed')">确认</button>
-            <button class="ghost" :disabled="saving" @click="decide('unknown')">保留未知</button>
-            <button class="ghost danger" :disabled="saving" @click="decide('rejected')">驳回</button>
+            <template v-if="detail.relation.origin === 'candidate'">
+              <button :disabled="saving" @click="decide('confirmed')">确认</button>
+              <button class="ghost" :disabled="saving" @click="decide('unknown')">保留未知</button>
+              <button class="ghost danger" :disabled="saving" @click="decide('rejected')">驳回</button>
+            </template>
             <button class="ghost" @click="openInLineage(detail.relation.child_id)">在补全图中查看</button>
           </div>
 

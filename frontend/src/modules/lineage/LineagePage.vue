@@ -14,14 +14,27 @@ import type { ModelSummary } from '@/shared/types'
 
 import DetailPanel from './DetailPanel.vue'
 import GraphCanvas from './GraphCanvas.vue'
-import { fetchGraph, searchModels, type Direction, type GraphEdge, type GraphNode, type GraphResponse } from './api'
+import {
+  fetchDownstream, fetchGraph, searchModels,
+  type Direction, type DownstreamPage, type GraphEdge, type GraphElements, type GraphNode,
+} from './api'
 import { layoutGraph } from './layout'
+
+interface OpenGraph extends GraphElements {
+  snapshot_id: string
+  truncatedAt?: number
+}
 
 const route = useRoute()
 const root = ref('')
-const graph = ref<GraphResponse | null>(null)
+const graph = ref<OpenGraph | null>(null)
+const snapshot = ref<string>()
+const downstream = ref<{ total: number; loaded: number; nextCursor: string | null } | null>(null)
+const pageAnchor = ref<string | null>(null)
 const loading = ref(false)
+const loadingMore = ref(false)
 const error = ref('')
+let graphRequest = 0
 
 const direction = ref<Direction>('both')
 const depth = ref(1)
@@ -39,7 +52,7 @@ const relationTypes = ref<string[]>([])
 const showAll = ref(false)
 
 const layout = computed(() =>
-  graph.value ? layoutGraph(graph.value, showAll.value ? 24 : 8) : null,
+  graph.value ? layoutGraph(graph.value, downstream.value ? Infinity : showAll.value ? 24 : 8) : null,
 )
 const selectedNode = computed<GraphNode | null>(
   () => graph.value?.nodes.find((node) => node.id === selectedNodeId.value) ?? null,
@@ -48,43 +61,113 @@ const selectedEdge = computed<GraphEdge | null>(
   () => graph.value?.edges.find((edge) => edge.id === selectedEdgeId.value) ?? null,
 )
 
+function graphFilters(modelId: string) {
+  return {
+    model_id: modelId,
+    snapshot_id: snapshot.value,
+    relation_type: relationType.value || undefined,
+    view: view.value,
+  }
+}
+
+function appendDownstream(base: OpenGraph, page: DownstreamPage) {
+  const nodes = new Map(base.nodes.map((node) => [node.id, node]))
+  const edges = new Map(base.edges.map((edge) => [edge.id, edge]))
+  for (const node of page.nodes) nodes.set(node.id, node)
+  for (const edge of page.edges) edges.set(edge.id, edge)
+  graph.value = { ...base, nodes: [...nodes.values()], edges: [...edges.values()] }
+  downstream.value = {
+    total: page.total,
+    loaded: (downstream.value?.loaded ?? 0) + page.nodes.length,
+    nextCursor: page.next_cursor,
+  }
+}
+
 async function load(modelId = root.value) {
   if (!modelId) return
+  const request = ++graphRequest
+  const filters = graphFilters(modelId)
+  const way = direction.value
+  const layers = depth.value
   loading.value = true
+  loadingMore.value = false
   error.value = ''
+  typing.value = false
   showSuggestions.value = false
+  root.value = modelId
+  query.value = modelId
   try {
-    root.value = modelId
-    query.value = modelId
-    graph.value = await fetchGraph({
-      model_id: modelId,
-      direction: direction.value,
-      depth: depth.value,
-      relation_type: relationType.value || undefined,
-      limit: 100,
-      view: view.value,
-    })
+    if (layers === 1 && way !== 'upstream') {
+      const page = await fetchDownstream(filters)
+      if (request !== graphRequest) return
+      const upstream = way === 'both'
+        ? await fetchGraph({ ...filters, snapshot_id: page.snapshot_id, direction: 'upstream' })
+        : null
+      if (request !== graphRequest) return
+
+      downstream.value = null
+      appendDownstream({
+        root: page.root,
+        snapshot_id: page.snapshot_id,
+        nodes: upstream?.nodes ?? [page.root_node],
+        edges: upstream?.edges ?? [],
+        truncatedAt: upstream?.truncated ? upstream.node_limit : undefined,
+      }, page)
+    } else {
+      const result = await fetchGraph({ ...filters, direction: way, depth: layers })
+      if (request !== graphRequest) return
+      graph.value = { ...result, truncatedAt: result.truncated ? result.node_limit : undefined }
+      downstream.value = null
+    }
+    snapshot.value = graph.value?.snapshot_id
+    pageAnchor.value = null
+    showAll.value = false
     selectedNodeId.value = modelId
     selectedEdgeId.value = null
   } catch (err) {
+    if (request !== graphRequest) return
     error.value = errorText(err)
     graph.value = null
+    downstream.value = null
   } finally {
-    loading.value = false
+    if (request === graphRequest) loading.value = false
+  }
+}
+
+async function loadMore() {
+  const base = graph.value
+  const after = downstream.value?.nextCursor
+  if (!base || !after || loading.value || loadingMore.value) return
+
+  const request = graphRequest
+  loadingMore.value = true
+  error.value = ''
+  try {
+    const page = await fetchDownstream({ ...graphFilters(base.root), snapshot_id: base.snapshot_id, after })
+    if (request !== graphRequest) return
+    pageAnchor.value = page.nodes[0]?.id ?? null
+    appendDownstream(base, page)
+  } catch (err) {
+    if (request === graphRequest) error.value = errorText(err)
+  } finally {
+    if (request === graphRequest) loadingMore.value = false
   }
 }
 
 let timer: number | undefined
 watch(query, (value) => {
   window.clearTimeout(timer)
-  if (!value.trim()) {
+  if (!value.trim() || !typing.value) {
     suggestions.value = []
     return
   }
   timer = window.setTimeout(async () => {
     try {
-      suggestions.value = (await searchModels(value.trim())).items
-      showSuggestions.value = typing.value
+      const { items } = await searchModels(value.trim(), snapshot.value)
+      if (query.value === value && typing.value) {
+        suggestions.value = items
+        showSuggestions.value = true
+      }
     } catch {
       suggestions.value = []
     }
@@ -108,35 +191,45 @@ function onSelectEdge(id: string) {
   selectedNodeId.value = null
 }
 
-async function bootstrap() {
+onMounted(async () => {
   try {
     const meta = await fetchMeta()
     relationTypes.value = meta.relation_types
   } catch {
     relationTypes.value = ['finetune', 'adapter', 'quantized', 'merge', 'unknown']
   }
-  if (route.query.view === 'completed') view.value = 'completed'
-  const requested = typeof route.query.model === 'string' ? route.query.model : ''
-  if (requested) {
-    await load(requested)
-    typing.value = false
-    showSuggestions.value = false
-    return
-  }
-  try {
-    const first = await searchModels('qwen2.5')
-    if (first.items.length) {
-      query.value = first.items[0].model_id
-      await load(first.items[0].model_id)
-      typing.value = false
-      showSuggestions.value = false
-    }
-  } catch (err) {
-    error.value = errorText(err)
-  }
-}
+})
 
-onMounted(bootstrap)
+watch(
+  [() => route.query.model, () => route.query.snapshot_id, () => route.query.view],
+  async ([modelId, requestedSnapshot, requestedView]) => {
+    if (route.name !== 'lineage') return
+    view.value = requestedView === 'completed' ? 'completed' : 'declared'
+    snapshot.value = typeof requestedSnapshot === 'string' ? requestedSnapshot : undefined
+    if (typeof modelId === 'string' && modelId) {
+      await load(modelId)
+      return
+    }
+
+    const request = ++graphRequest
+    graph.value = null
+    downstream.value = null
+    error.value = ''
+    loading.value = false
+    loadingMore.value = false
+    root.value = ''
+    query.value = ''
+    try {
+      const first = await searchModels('qwen2.5', snapshot.value)
+      if (request === graphRequest && first.items.length && !typing.value) {
+        await load(first.items[0].model_id)
+      }
+    } catch (err) {
+      if (request === graphRequest) error.value = errorText(err)
+    }
+  },
+  { immediate: true },
+)
 
 defineExpose({ load })
 </script>
@@ -147,13 +240,14 @@ defineExpose({ load })
       <div>
         <h1>供应链小图</h1>
         <p class="lede">
-          围绕一个模型展开它的上游与下游。默认一层、最多两层，节点上限 100，截断时会提示。
+          围绕一个模型查看上下游。深度 1 支持分批展开直接下游。
         </p>
       </div>
       <div class="search-wrap">
         <input
           v-model="query"
           type="search"
+          aria-label="搜索模型"
           placeholder="搜索模型，回车打开"
           style="width: 280px"
           @input="typing = true"
@@ -172,20 +266,20 @@ defineExpose({ load })
 
     <div class="toolbar">
       <div class="row">
-        <select v-model="direction" @change="load()">
+        <select v-model="direction" aria-label="展开方向" @change="load()">
           <option value="both">双向</option>
           <option value="upstream">只看上游</option>
           <option value="downstream">只看下游</option>
         </select>
-        <select v-model.number="depth" @change="load()">
+        <select v-model.number="depth" aria-label="展开深度" @change="load()">
           <option :value="1">深度 1</option>
           <option :value="2">深度 2</option>
         </select>
-        <select v-model="view" @change="load()">
+        <select v-model="view" aria-label="图视图" @change="load()">
           <option value="declared">声明图</option>
           <option value="completed">补全图</option>
         </select>
-        <select v-model="relationType" @change="load()">
+        <select v-model="relationType" aria-label="关系类型" @change="load()">
           <option value="">全部关系</option>
           <option v-for="type in relationTypes" :key="type" :value="type">{{ type }}</option>
         </select>
@@ -194,15 +288,25 @@ defineExpose({ load })
         </button>
       </div>
       <div class="row">
-        <span v-if="graph" class="badge">{{ graph.node_count }} 节点 / {{ graph.edge_count }} 边</span>
-        <span v-if="graph?.truncated" class="badge badge-warn">已截断至 {{ graph.node_limit }} 个节点</span>
+        <span v-if="graph" class="badge">{{ graph.nodes.length }} 节点 / {{ graph.edges.length }} 边</span>
+        <span v-if="graph?.truncatedAt" class="badge badge-warn">
+          {{ downstream ? '上游' : '局部图' }}已截断至 {{ graph.truncatedAt }} 个节点
+        </span>
         <button
-          v-if="layout?.hidden"
+          v-if="layout && (layout.hidden || showAll)"
           class="badge badge-warn"
           style="cursor: pointer"
           @click="showAll = !showAll"
         >
           {{ showAll ? '收起' : `另有 ${layout.hidden} 个节点未绘制 · 展开` }}
+        </button>
+      </div>
+      <div v-if="downstream" class="row">
+        <span class="muted small" aria-live="polite">
+          直接下游已加载 {{ downstream.loaded.toLocaleString() }} / {{ downstream.total.toLocaleString() }}
+        </span>
+        <button v-if="downstream.nextCursor" class="ghost" :disabled="loading || loadingMore" @click="loadMore">
+          {{ loadingMore ? '加载下游中…' : '加载更多下游' }}
         </button>
       </div>
     </div>
@@ -216,7 +320,8 @@ defineExpose({ load })
       <GraphCanvas
         v-else
         :layout="layout"
-        :root="root"
+        :root="graph?.root ?? root"
+        :page-anchor="pageAnchor"
         :busy="loading"
         :selected-id="selectedEdgeId ?? selectedNodeId"
         @select-node="onSelectNode"
@@ -227,17 +332,17 @@ defineExpose({ load })
       <DetailPanel
         :node="selectedNode"
         :edge="selectedEdge"
-        :nodes="graph?.nodes ?? []"
         :edges="graph?.edges ?? []"
-        :root="root"
-        :busy="loading"
+        :root="graph?.root ?? root"
+        :snapshot-id="graph?.snapshot_id"
+        @select-edge="onSelectEdge"
         @close="((selectedNodeId = null), (selectedEdgeId = null))"
         @focus="load($event)"
       />
     </div>
 
     <p class="footnote" style="margin-top: 20px">
-      关系来自模型卡声明的 <code>base_model</code> 标签，方向为「上游 → 下游」。
+      关系方向为「上游 → 下游」。
       <span v-if="graph?.snapshot_id">当前数据版本：<code>{{ graph.snapshot_id }}</code></span>
       <span v-if="view === 'completed'">· 补全图包含已核验通过的关系</span>
     </p>

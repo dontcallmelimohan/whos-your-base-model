@@ -16,6 +16,7 @@ const props = defineProps<{
   layout: Layout
   root: string
   selectedId: string | null
+  pageAnchor?: string | null
   busy?: boolean
 }>()
 
@@ -79,7 +80,7 @@ watch(
 
 watch(
   () => props.layout,
-  () => nextTick(() => centerOn(props.root, Math.min(scale.value, fitScale()))),
+  () => nextTick(() => centerOn(props.pageAnchor ?? props.root, Math.min(scale.value, fitScale()))),
 )
 
 function handleNodeClick(id: string) {
@@ -93,7 +94,12 @@ function handleNodeClick(id: string) {
 
 function zoom(factor: number) {
   const next = Math.min(2.2, Math.max(0.35, scale.value * factor))
-  centerOn(props.root, next)
+  const ratio = next / scale.value
+  offset.value = {
+    x: VIEW_W / 2 + (offset.value.x - VIEW_W / 2) * ratio,
+    y: VIEW_H / 2 + (offset.value.y - VIEW_H / 2) * ratio,
+  }
+  scale.value = next
 }
 
 function onWheel(event: WheelEvent) {
@@ -169,8 +175,13 @@ function shortId(id: string, max = 21): string {
             :d="edge.path"
             pathLength="1"
             class="edge"
+            role="button"
+            tabindex="0"
+            :aria-label="`${edge.source} → ${edge.target} · ${edge.type}`"
             :class="{ active: selectedId === edge.id, hovered: hovered === edge.id }"
             @click.stop="emit('select-edge', edge.id)"
+            @keydown.enter.prevent="emit('select-edge', edge.id)"
+            @keydown.space.prevent="emit('select-edge', edge.id)"
             @mouseenter="hovered = edge.id"
             @mouseleave="hovered = null"
           />

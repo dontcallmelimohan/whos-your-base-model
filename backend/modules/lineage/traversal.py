@@ -14,9 +14,24 @@ from __future__ import annotations
 
 import sqlite3
 
+from pydantic import BaseModel
+
 from shared import config, graph_read
 from shared.contracts import GraphEdge, GraphNode, GraphResponse, RelationType
 from shared.errors import invalid, not_found
+
+
+class DownstreamPage(BaseModel):
+    """当前页包含直接下游节点，以及从根模型指向这些节点的关系。"""
+
+    snapshot_id: str
+    root: str
+    root_node: GraphNode
+    view: str
+    total: int
+    nodes: list[GraphNode]
+    edges: list[GraphEdge]
+    next_cursor: str | None
 
 
 def _node_from_row(node_id: str, row: sqlite3.Row | None) -> GraphNode:
@@ -44,6 +59,35 @@ def _edge_from_row(row: sqlite3.Row) -> GraphEdge:
         target=row["child_id"],
         type=rtype,
         source_field=row["source_field"],
+    )
+
+
+def build_downstream_page(
+    conn: sqlite3.Connection,
+    snapshot_id: str,
+    root_id: str,
+    view: str,
+    relation_type: str | None,
+    page_size: int,
+    after: str | None,
+) -> DownstreamPage:
+    root_row = graph_read.get_model(conn, snapshot_id, root_id)
+    if root_row is None:
+        raise not_found(f"模型不存在: {root_id}", {"snapshot_id": snapshot_id})
+
+    total, child_ids, rows, next_cursor = graph_read.read_downstream_page(
+        conn, snapshot_id, root_id, view, relation_type, page_size, after
+    )
+    props = graph_read.get_models(conn, snapshot_id, child_ids)
+    return DownstreamPage(
+        snapshot_id=snapshot_id,
+        root=root_id,
+        root_node=_node_from_row(root_id, root_row),
+        view=view,
+        total=total,
+        nodes=[_node_from_row(child_id, props.get(child_id)) for child_id in child_ids],
+        edges=[_edge_from_row(row) for row in rows],
+        next_cursor=next_cursor,
     )
 
 
@@ -98,14 +142,14 @@ def build_local_graph(
         if not frontier:
             break
 
-    props = graph_read.get_models(conn, snapshot_id, order)
-    for node_id in order:
+    truncated = len(order) > limit
+    kept = order[:limit]
+    props = graph_read.get_models(conn, snapshot_id, kept)
+    for node_id in kept:
         if node_id in nodes:
             continue
         nodes[node_id] = _node_from_row(node_id, props.get(node_id))
 
-    truncated = len(order) > limit
-    kept = order[:limit]
     kept_set = set(kept)
 
     kept_nodes = [nodes[nid] for nid in kept]
