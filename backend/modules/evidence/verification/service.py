@@ -113,6 +113,19 @@ def add_review(
     if row["origin"] != "candidate":
         raise invalid("基线声明关系不可核验，只有候选关系需要人工判断")
 
+    if decision == "confirmed":
+        from .runs import verify
+        current = conn.execute("SELECT publishable FROM verification_decisions WHERE relation_id=?",
+                               (relation_id,)).fetchone()
+        if current is None:
+            verify(conn, relation_id=relation_id)
+        conn.execute("BEGIN IMMEDIATE")
+        current = conn.execute("SELECT publishable FROM verification_decisions WHERE relation_id=?",
+                               (relation_id,)).fetchone()
+        if not current or not current["publishable"]:
+            conn.rollback()
+            raise invalid("此候选缺少无冲突且与快照对齐的直接证据")
+
     conn.execute(
         "INSERT INTO reviews (relation_id, decision, note, reviewer) VALUES (?, ?, ?, ?)",
         (relation_id, decision, note, reviewer),

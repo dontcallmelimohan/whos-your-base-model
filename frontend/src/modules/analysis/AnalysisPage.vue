@@ -8,17 +8,19 @@
  * 这一页回答「整体长什么样」：规模、集中度、关系构成、谁在中心。
  */
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import { errorText } from '@/shared/api'
 import type { AnalysisResponse, DiffResponse, Snapshot } from '@/shared/types'
 
+import FamilyCharts from './FamilyCharts.vue'
 import { exportCsvUrl, fetchAnalysis, fetchDiff, fetchSnapshots } from './api'
 
 type Tab = 'upstream' | 'family'
 type Metric = 'direct' | 'total'
 
 const router = useRouter()
+const route = useRoute()
 const data = ref<AnalysisResponse | null>(null)
 const diff = ref<DiffResponse | null>(null)
 const view = ref<'declared' | 'completed'>('declared')
@@ -72,7 +74,7 @@ function num(value: number | undefined | null): string {
 }
 
 function openInLineage(modelId: string) {
-  router.push({ path: '/lineage', query: { model: modelId } })
+  router.push({ path: '/lineage', query: { model: modelId, snapshot: snapshotId.value } })
 }
 
 async function load() {
@@ -91,7 +93,8 @@ async function load() {
 onMounted(async () => {
   try {
     snapshots.value = (await fetchSnapshots()).items
-    snapshotId.value = snapshots.value[0]?.id ?? ''
+    snapshotId.value = snapshots.value.find(s => s.id === route.query.snapshot)?.id
+      ?? snapshots.value.find(s => s.id.startsWith('hubstats-2026-11-11-'))?.id ?? snapshots.value[0]?.id ?? ''
   } catch {
     /* 忽略，用默认快照 */
   }
@@ -105,8 +108,7 @@ onMounted(async () => {
     <div v-if="data" class="note">
       <span class="note-icon">i</span>
       <span>
-        指标基于公开的 Hugging Face 模型元数据（hub-stats，Apache-2.0）计算，关系来自模型卡声明的
-        <code>base_model</code> 标签。当前快照 <code>{{ data.snapshot_id }}</code>，处理规则
+        当前快照 <code>{{ data.snapshot_id }}</code>，处理规则
         <code>{{ data.rule_version }}</code>。
       </span>
     </div>
@@ -132,6 +134,7 @@ onMounted(async () => {
         <span v-else class="badge">{{ data.snapshot_id }}</span>
       </div>
 
+      <FamilyCharts :snapshot="data.snapshot_id" />
       <div class="analysis-body">
         <!-- 左：筛选与口径 -->
         <aside class="filter-panel">
@@ -324,8 +327,8 @@ onMounted(async () => {
             <div class="row" style="justify-content: space-between; margin-bottom: 14px">
               <h2 style="margin: 0">补全前后对比</h2>
               <div class="row">
-                <a class="chip" :href="exportCsvUrl('declared')" download>导出 CSV · 声明图</a>
-                <a class="chip" :href="exportCsvUrl('completed')" download>导出 CSV · 补全图</a>
+                <a class="chip" :href="exportCsvUrl('declared', data.snapshot_id)" download>导出 CSV · 声明图</a>
+                <a class="chip" :href="exportCsvUrl('completed', data.snapshot_id)" download>导出 CSV · 补全图</a>
               </div>
             </div>
 

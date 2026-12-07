@@ -19,7 +19,7 @@
 | 上下游展开、类型筛选 | `LineagePage.vue` 的控件 + `/api/graph` 参数 |
 | 点击节点 / 边 | `GraphCanvas.vue`、`DetailPanel.vue` |
 | 基线图 / 补全图切换 | `view=declared\|completed`，过滤规则只在 `graph_read.py` |
-| 点一条边跳到证据 | 边详情带 `relation_id` 和 `snapshot_id` 跳 `/evidence` |
+| 点一条边跳到证据 | 边详情带 `relation_id`、`model`、`parent` 和 `snapshot` 跳 `/evidence`，兼容旧链接的 `snapshot_id` |
 | 上千下游先显示总数再分批展开 | 深度 1 的双向和下游模式显示直接下游总数，通过 `GET /api/graph/downstream` 逐批追加 |
 
 ## 直接下游分页接口

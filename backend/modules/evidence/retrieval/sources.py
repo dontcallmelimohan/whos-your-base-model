@@ -1,43 +1,24 @@
-"""任务 3：证据来源读取（本地字段 → 本地正文/配置 → 必要时补查 Hugging Face）。
-
-这里只负责「把来源读出来」，不判断关系是否成立；判定在任务 4。
-
-来源顺序（v5 数据流）：
-
-    1. 本地字段：快照里已存的父模型字段与模型元数据；
-    2. 本地正文/配置：快照保存的 modelCard（README）、config.json；
-    3. 线上补查：目标仓库的 README 与相关配置，只取做核验所需的最少文件。
-
-每条来源都带 ``path`` 与 ``revision``：revision 是 commit SHA 或快照标识，
-用来判断证据与快照是否同版本。不同版本的证据由任务 4 单独展示，
-不计入同快照差分（见 docs/EVIDENCE_HANDOFF.md）。
-
-当前实现：本地 modelCard 样例（fixtures/model_cards.json）。
-其余来源留了明确的入口，由认领者按 v5 补上，不要静默返回空列表。
-"""
-
+"""Read versioned local documents and pin each Hub repository lookup to one commit."""
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 from shared import config
 from shared.errors import not_ready
 
-# source_type 取值与 002_evidence.sql 的注释保持一致
-SOURCE_TYPES = ("model_field", "model_card_text", "model_card_yaml", "config")
-
-# 线上补查只取这些文件；多了既慢也没必要
-HF_FILES = ("README.md", "config.json")
-
-LOCAL_CARD_INDEX = "fixtures/model_cards.json"
+HF_FILES = ("README.md", "config.json", "adapter_config.json", "mergekit_config.yml")
+LICENSE_FILES = ("LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING")
+ID = re.compile(r"[\w][\w.-]*(?:/[\w][\w.-]*)?", re.ASCII)
+MAX_BYTES = 2 * 1024 * 1024
 
 
 @dataclass(frozen=True)
 class SourceDocument:
-    """一份可被规则检索的文本来源。"""
-
     model_id: str
     source_type: str
     path: str
@@ -48,91 +29,127 @@ class SourceDocument:
 
 @dataclass(frozen=True)
 class SourceFailure:
-    """访问失败的原因，要原样返回给核验页，不能吞掉。"""
-
     model_id: str
     path: str
-    reason: str  # not_found / access_denied / timeout / not_in_snapshot / no_card
+    reason: str
     detail: str | None = None
 
 
 @dataclass
 class SourceScan:
-    """一次检索的范围与结果：任务 4 需要知道「检查了哪些来源、哪些打不开」。"""
-
     documents: list[SourceDocument] = field(default_factory=list)
     checked: list[str] = field(default_factory=list)
     failures: list[SourceFailure] = field(default_factory=list)
 
+    def extend(self, other):
+        self.documents.extend(other.documents)
+        self.checked.extend(other.checked)
+        self.failures.extend(other.failures)
+
 
 def load_local_cards(path: Path | None = None) -> list[dict]:
-    """读取本地 modelCard 索引（快照里保存的正文）。"""
-    target = path or (config.fixtures_dir() / "model_cards.json")
-    if not target.exists():
-        raise not_ready(f"模型卡样例不存在: {target}")
-    payload = json.loads(target.read_text(encoding="utf-8"))
-    return payload.get("cards", [])
+    target = path or config.fixtures_dir() / "model_cards.json"
+    if not target.is_file():
+        raise not_ready(f"模型卡索引不存在: {target.name}")
+    return json.loads(target.read_text(encoding="utf-8"))["cards"]
 
 
 def local_documents(card: dict) -> list[SourceDocument]:
-    """把一条 modelCard 记录转成来源文档。
-
-    之后接入 Model Biome 快照时，只需要把「card 从哪来」换掉，
-    下游的规则抽取与证据写入不用改。
-    """
-    model_id = card["model_id"]
-    docs = [
-        SourceDocument(
-            model_id=model_id,
-            source_type="model_card_text",
-            path=card.get("path", "README.md"),
-            text=card.get("text", ""),
-            revision=card.get("revision"),
-        )
-    ]
-    for config_path, value in (card.get("config") or {}).items():
-        docs.append(
-            SourceDocument(
-                model_id=model_id,
-                source_type="config",
-                path=config_path,
-                text=json.dumps(value, ensure_ascii=False),
-                revision=card.get("revision"),
-                locator_prefix=config_path,
-            )
-        )
+    model = card["model_id"]
+    revision = card.get("revision")
+    docs = []
+    if card.get("text"):
+        docs.append(SourceDocument(model, "model_card_text", card.get("path", "README.md"),
+                                   card["text"], revision))
+    for path, value in (card.get("config") or {}).items():
+        raw = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+        docs.append(SourceDocument(model, "config", path, raw, revision))
     return docs
 
 
 def collect_local_documents(model_ids: set[str] | None = None) -> SourceScan:
-    """读本地模型卡；``model_ids`` 用于只看当前快照里的模型。"""
     scan = SourceScan()
     for card in load_local_cards():
-        if model_ids is not None and card["model_id"] not in model_ids:
-            continue
-        if not card.get("text"):
-            scan.failures.append(
-                SourceFailure(card["model_id"], card.get("path", "README.md"), "no_card")
-            )
-            continue
-        docs = local_documents(card)
-        scan.documents.extend(docs)
-        scan.checked.extend(doc.path for doc in docs)
+        if model_ids is None or card["model_id"] in model_ids:
+            docs = local_documents(card)
+            scan.documents.extend(docs)
+            scan.checked.extend(doc.path for doc in docs)
     return scan
 
 
-def collect_hf_documents(
-    model_id: str,
-    files: tuple[str, ...] = HF_FILES,
-    revision: str | None = None,
-) -> SourceScan:
-    """线上补查：只读目标仓库的 README 与配置文件。
+def local_scan(conn, snapshot, model_id):
+    scan = SourceScan()
+    # Prefer the requested snapshot. Model Biome can supply separately versioned
+    # documents for another baseline, but can never silently become that baseline.
+    rows = conn.execute("""
+        SELECT m.payload FROM verification_materials m JOIN snapshots s ON s.id=m.snapshot_id
+        WHERE m.model_id=? AND (s.id=? OR s.source LIKE 'modelbiome:%')
+        ORDER BY (s.id=?) DESC, s.id
+    """, (model_id, snapshot["id"], snapshot["id"]))
+    cards = [json.loads(row[0]) for row in rows]
+    if snapshot["source"] == "fixtures/seed.json":
+        cards.extend(dict(c, revision=c.get("revision") or snapshot["id"]) for c in load_local_cards()
+                     if c["model_id"] == model_id)
+    for card in cards:
+        for doc in local_documents(card):
+            if doc not in scan.documents:
+                scan.documents.append(doc)
+                scan.checked.append(doc.path)
+    return scan, cards
 
-    TODO(任务 3)：接 huggingface_hub，按 revision 取文件；403/404/超时
-    分别记成 access_denied / not_found / timeout，写进 SourceFailure。
-    在实现之前显式报错，避免上层把「没查」当成「没证据」。
-    """
-    raise not_ready(
-        "Hugging Face 线上补查尚未实现（任务 3）",
-        {"model_id": model_id, "files": list(files), "revision": revision},
-    )
+
+def read_url(url):
+    with urlopen(Request(url, headers={"User-Agent": "whos-your-base-model/1"}), timeout=8) as res:
+        data = res.read(MAX_BYTES + 1)
+        if len(data) > MAX_BYTES:
+            raise ValueError("文件超过 2 MiB")
+        return data.decode("utf-8-sig")
+
+
+def _read(scan, model_id, url):
+    scan.checked.append(url)
+    try:
+        return read_url(url)
+    except HTTPError as exc:
+        reason = {401: "access_denied", 403: "access_denied", 404: "not_found"}.get(exc.code, "unreachable")
+        detail = f"HTTP {exc.code}"
+    except (TimeoutError, URLError, OSError) as exc:
+        reason = "timeout" if isinstance(getattr(exc, "reason", exc), TimeoutError) else "unreachable"
+        detail = str(exc)
+    except ValueError as exc:
+        reason, detail = "unsupported", str(exc)
+    scan.failures.append(SourceFailure(model_id, url, reason, detail))
+    return None
+
+
+def collect_hf_documents(model_id: str, files=HF_FILES, revision: str | None = None) -> SourceScan:
+    scan = SourceScan()
+    if not ID.fullmatch(model_id) or ".." in model_id:
+        scan.failures.append(SourceFailure(model_id, "Hub", "unsupported", "无效的仓库 ID"))
+        return scan
+    url = f"https://huggingface.co/api/models/{model_id}"
+    if revision:
+        url += f"/revision/{revision}"
+    raw = _read(scan, model_id, url)
+    if raw is None:
+        return scan
+    try:
+        metadata = json.loads(raw)
+        sha = metadata["sha"]
+        if not re.fullmatch(r"[a-f0-9]{40}", sha):
+            raise ValueError("缺少仓库提交 SHA")
+        names = {entry["rfilename"] for entry in metadata["siblings"]}
+    except (ValueError, TypeError, KeyError) as exc:
+        scan.failures.append(SourceFailure(model_id, url, "unsupported", str(exc)))
+        return scan
+    for name in files:
+        if name not in names:
+            continue
+        base = f"https://huggingface.co/{model_id}"
+        body = _read(scan, model_id, f"{base}/resolve/{sha}/{name}")
+        if body is not None:
+            kind = "model_card_text" if name == "README.md" else "config"
+            if name in LICENSE_FILES:
+                kind = "license_file"
+            scan.documents.append(SourceDocument(model_id, kind, f"{base}/blob/{sha}/{name}", body, sha))
+    return scan

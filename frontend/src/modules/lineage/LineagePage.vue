@@ -201,7 +201,7 @@ onMounted(async () => {
 })
 
 watch(
-  [() => route.query.model, () => route.query.snapshot_id, () => route.query.view],
+  [() => route.query.model, () => route.query.snapshot ?? route.query.snapshot_id, () => route.query.view],
   async ([modelId, requestedSnapshot, requestedView]) => {
     if (route.name !== 'lineage') return
     view.value = requestedView === 'completed' ? 'completed' : 'declared'

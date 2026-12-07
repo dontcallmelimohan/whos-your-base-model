@@ -9,12 +9,16 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { errorText } from '@/shared/api'
-import type { CandidateItem, RelationDetail, ReviewDecision } from '@/shared/types'
+import type { CandidateItem, RelationDetail, ReviewDecision, Snapshot } from '@/shared/types'
 
+import VerifyModel from './VerifyModel.vue'
 import { fetchCandidates, fetchRelation, fetchSnapshots, fetchSummary, postReview, runExtraction } from './api'
 
 const router = useRouter()
 const route = useRoute()
+const snapshots = ref<Snapshot[]>([])
+const linkedRelationId = computed(() => typeof route.query.relation_id === 'string' ? route.query.relation_id : undefined)
+const linkedSnapshot = computed(() => route.query.snapshot ?? route.query.snapshot_id)
 
 const snapshotId = ref('')
 const status = ref<string>('pending')
@@ -114,42 +118,48 @@ async function decide(decision: ReviewDecision) {
 }
 
 function openInLineage(modelId: string) {
-  router.push({ name: 'lineage', query: { model: modelId, view: 'completed', snapshot_id: snapshotId.value } })
+  router.push({ name: 'lineage', query: { model: modelId, view: 'completed', snapshot: snapshotId.value } })
 }
 
 function statusBadge(value: string): string {
   return { pending: 'badge-warn', confirmed: 'badge-ok', rejected: 'badge-danger' }[value] ?? ''
 }
 
-async function pickSnapshot(): Promise<string> {
+async function pickSnapshot(requested?: string): Promise<string> {
   try {
-    const list = await fetchSnapshots()
-    for (const item of list.items) {
+    if (!snapshots.value.length) snapshots.value = (await fetchSnapshots()).items
+    if (requested) return requested
+    const demo = snapshots.value.find(s => s.id.startsWith('modelbiome-') && s.id.endsWith('-cases'))
+    if (demo) return demo.id
+    for (const item of snapshots.value) {
       const summary = await fetchSummary(item.id)
       if (summary.total > 0) return item.id
     }
-    return list.items[0]?.id ?? ''
   } catch {
-    return ''
+    return requested || snapshots.value[0]?.id || ''
   }
+  return snapshots.value[0]?.id ?? ''
+}
+
+function changeSnapshot(event: Event) {
+  const snapshot = (event.target as HTMLSelectElement).value
+  router.replace({ name: 'evidence', query: { snapshot } })
 }
 
 watch(
-  [() => route.query.relation_id, () => route.query.snapshot_id],
+  [linkedRelationId, linkedSnapshot],
   async ([relationId, requestedSnapshot], _, onCleanup) => {
     if (route.name !== 'evidence') return
     let active = true
     onCleanup(() => { active = false })
-    const linkedId = typeof relationId === 'string' ? relationId : undefined
-    const resolvedSnapshot = typeof requestedSnapshot === 'string' && requestedSnapshot
-      ? requestedSnapshot
-      : await pickSnapshot()
-    if (!active) return
+    listRequest++
     detailRequest++
     detail.value = null
+    const resolvedSnapshot = await pickSnapshot(typeof requestedSnapshot === 'string' ? requestedSnapshot : undefined)
+    if (!active) return
     snapshotId.value = resolvedSnapshot
-    status.value = linkedId ? '' : 'pending'
-    await load(linkedId)
+    status.value = relationId ? '' : 'pending'
+    await load(relationId)
   },
   { immediate: true },
 )
@@ -161,13 +171,12 @@ watch(
       <div>
         <h1>依赖核验</h1>
         <p class="lede">
-          规则从模型卡正文里找「声明字段没写」的上游，附上原文，由人判断。
-          只有确认为真的关系才会进入补全图。
+          核查直接上游，查看原文、来源版本与各仓库的许可证声明。
         </p>
       </div>
       <div class="row">
-        <span v-if="snapshotId" class="badge">{{ snapshotId }}</span>
-        <button :disabled="running" @click="extract">
+        <label>数据快照 <select :value="snapshotId" @change="changeSnapshot"><option v-for="s in snapshots" :key="s.id" :value="s.id">{{ s.id }}</option></select></label>
+        <button v-if="snapshots.find(s => s.id === snapshotId)?.source === 'fixtures/seed.json'" :disabled="running" @click="extract">
           {{ running ? '抽取中…' : '运行抽取' }}
         </button>
       </div>
@@ -176,6 +185,8 @@ watch(
     <div v-if="error" class="alert alert-error">{{ error }}</div>
     <div v-if="notice" class="alert alert-info">{{ notice }}</div>
 
+    <VerifyModel :snapshot="snapshotId" @refresh="load" />
+    <details :open="!!linkedRelationId"><summary>候选记录与人工复核</summary>
     <!-- 状态统计 -->
     <div v-if="summary" class="chips">
       <span class="badge badge-warn">待核验 {{ summary.pending ?? 0 }}</span>
@@ -197,7 +208,7 @@ watch(
     </div>
 
     <div v-if="!loading && !items.length && !detail" class="panel muted small">
-      没有候选。点右上角「运行抽取」从模型卡样例里生成，或切换上面的状态标签。
+      当前状态下没有候选关系。
     </div>
 
     <div class="evidence-body">
@@ -289,5 +300,6 @@ watch(
         <p v-else class="muted small" style="margin: 0">在左边选一条候选查看证据。</p>
       </div>
     </div>
+    </details>
   </section>
 </template>

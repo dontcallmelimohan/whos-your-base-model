@@ -114,8 +114,8 @@ function num(value: number | null | undefined): string {
           <dt>来源字段</dt>
           <dd><code>{{ edge.source_field ?? '—' }}</code></dd>
         </dl>
-        <RouterLink :to="{ name: 'evidence', query: { relation_id: edge.id, snapshot_id: snapshotId } }">
-          查看证据
+        <RouterLink :to="{ name: 'evidence', query: { relation_id: edge.id, model: edge.target, parent: edge.source, snapshot: snapshotId } }">
+          查看关系证据 →
         </RouterLink>
       </section>
       </div>

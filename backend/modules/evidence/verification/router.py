@@ -5,11 +5,15 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 
 from fastapi import APIRouter, Depends, Query
 
-from modules.evidence.verification import service
+from pydantic import BaseModel, Field
+
+from modules.evidence.verification import batch, runs, service
+from shared.errors import not_found
 from shared import graph_read
 from shared.contracts import (
     CandidateItem,
@@ -56,3 +60,41 @@ def post_review(
     conn: sqlite3.Connection = Depends(get_conn),
 ) -> RelationDetail:
     return service.add_review(conn, relation_id, payload.decision, payload.note, payload.reviewer)
+
+
+
+class VerificationQuery(BaseModel):
+    snapshot_id: str | None = None
+    model_id: str | None = None
+    parent_id: str | None = None
+    relation_id: str | None = None
+    online: bool = True
+
+
+class BatchQuery(BaseModel):
+    snapshot_id: str | None = None
+    limit: int = Field(default=50, ge=1, le=1000)
+
+
+@router.post("/verifications")
+def verify_model(payload: VerificationQuery, conn: sqlite3.Connection = Depends(get_conn)):
+    return runs.verify(conn, **payload.model_dump())
+
+
+@router.post("/verifications/batch")
+def local_batch(payload: BatchQuery):
+    return batch.run_batch(payload.snapshot_id, payload.limit)
+
+
+@router.get("/verifications")
+def latest_run(model_id: str, snapshot_id: str | None = None, parent_id: str | None = None,
+               conn: sqlite3.Connection = Depends(get_conn)):
+    return runs.latest(conn, snapshot_id, model_id, parent_id)
+
+
+@router.get("/verifications/{run_id}")
+def read_run(run_id: int, conn: sqlite3.Connection = Depends(get_conn)):
+    row = conn.execute("SELECT result FROM verification_runs WHERE id=?", (run_id,)).fetchone()
+    if not row:
+        raise not_found("核验记录不存在")
+    return json.loads(row[0])

@@ -1,76 +1,45 @@
-"""任务 4：核验判定（接口占位）。
-
-结论只有四类，和 v5 一致：
-
-    support       原文/配置明确支持这条关系的两端、方向与类型
-    refute        原文/配置明确指向另一个上游，或明确否认这条关系
-    conflict      已检查的来源之间互相矛盾（含与已有声明冲突）
-    insufficient  证据不足，再细分：
-                    not_found    没找到证据
-                    ambiguous    文档指向不清（只提到名字、没有方向/类型）
-                    unreachable  来源不可访问
-
-入图门槛（v5 第 3 节）：
-
-    * 结论为 support；
-    * 来源之间没有 conflict；
-    * 证据与当前快照同版本（revision 对齐）；未对齐的单独展示，不计入同快照差分。
-
-自动入图不经过人工审批；已有声明关系的异议只作为核验记录展示，
-基线图仍使用原始声明。
-
-TODO(任务 4)：实现 ``judge_relation``。第 1 天先固定四类证据样例，
-让这里对样例稳定输出，再接单模型 / 单条边与本地批处理。
-在实现之前显式报错，避免上层把「还没判」当成「没证据」。
-"""
-
-from __future__ import annotations
-
-import sqlite3
-from dataclasses import dataclass, field
-from enum import Enum
-
-from shared.errors import not_ready
+"""Decide against all sources for the child, even for a single-edge request."""
+from modules.evidence.retrieval.rules import RULE_VERSION
 
 
-class Verdict(str, Enum):
-    SUPPORT = "support"
-    REFUTE = "refute"
-    CONFLICT = "conflict"
-    INSUFFICIENT = "insufficient"
+def judge(parent, kind, claims, evidence, aligned, unavailable=False, mentioned=False):
+    own = [i for i, c in enumerate(claims) if c.parent == parent and c.kind in (kind, "unknown")]
+    positives = [i for i in own if claims[i].polarity == "positive"]
+    negatives = [i for i in own if claims[i].polarity == "negative"]
+    declared = [i for i in own if claims[i].polarity == "declared"]
+    # Merge explicitly permits multiple parents. A singular config or incompatible
+    # typed declaration must be reconciled before adding a different parent.
+    opposing = []
+    for i, c in enumerate(claims):
+        if c.polarity not in ("positive", "declared", "ambiguous"):
+            continue
+        if c.parent == parent and c.kind not in (kind, "unknown") and kind != "unknown":
+            opposing.append(i)
+        elif c.parent != parent and not (kind == "merge" and c.kind in ("merge", "unknown")):
+            if c.doc.source_type in ("model_field", "config", "model_card_yaml") or c.polarity == "positive":
+                opposing.append(i)
 
-
-class InsufficientReason(str, Enum):
-    NOT_FOUND = "not_found"
-    AMBIGUOUS = "ambiguous"
-    UNREACHABLE = "unreachable"
-
-
-# 只有 support 能自动进补全图
-PUBLISHABLE: frozenset[Verdict] = frozenset({Verdict.SUPPORT})
-
-
-@dataclass(frozen=True)
-class VerdictResult:
-    """一次核验的结论，也是核验页展示与差分计算的最小单位。"""
-
-    relation_id: str
-    verdict: Verdict
-    reason: str
-    evidence_ids: list[str] = field(default_factory=list)
-    insufficient_reason: InsufficientReason | None = None
-    rule_id: str | None = None
-    rule_version: str | None = None
-    version_aligned: bool = True
-
-
-def judge_relation(conn: sqlite3.Connection, relation_id: str) -> VerdictResult:
-    """判定一条关系，并返回带证据 ID 的结论。"""
-    raise not_ready(
-        "自动核验规则尚未实现（任务 4）",
-        {
-            "relation_id": relation_id,
-            "stage": "judge",
-            "hint": "先跑 POST /api/extractions 拿到候选与证据，再按 docs/EVIDENCE_HANDOFF.md 的样例实现规则",
-        },
-    )
+    reason_code = None
+    if ((positives or declared) and opposing) or ((positives or declared) and negatives):
+        verdict, reason = "conflict", "直接上游、关系类型或肯定与否在来源间不一致"
+    elif negatives or (opposing and not own and kind != "merge"):
+        verdict, reason = "refute", "原文明确否认该关系或指向另一直接上游"
+    elif positives:
+        verdict, reason = "support", "原文或配置明确给出直接上游和衍生方式"
+        if unavailable:
+            reason += "；部分来源未能读取，暂缓入图"
+    else:
+        verdict = "insufficient"
+        reason_code = "unreachable" if unavailable else "ambiguous" if own or mentioned else "not_found"
+        reason = {"unreachable": "来源未能读取", "ambiguous": "缺少独立且方向、类型明确的证据",
+                  "not_found": "已查来源中未定位到直接上游证据"}[reason_code]
+    selected = sorted(set(own + (opposing if verdict in ("conflict", "refute") else [])))
+    aligned_positive = [i for i in positives if aligned(claims[i].doc.revision)]
+    version_aligned = bool(aligned_positive) if positives else (
+        bool(selected) and all(aligned(claims[i].doc.revision) for i in selected))
+    publishable = verdict == "support" and version_aligned and not unavailable
+    return dict(parent_id=parent, relation_type=kind, verdict=verdict, reason=reason,
+                insufficient_reason=reason_code, version_aligned=version_aligned,
+                rule_version=RULE_VERSION, rule_id=claims[positives[0]].rule if positives else None,
+                evidence_ids=[evidence[i]["id"] for i in selected], publishable=publishable,
+                publication_evidence_ids=[evidence[i]["id"] for i in aligned_positive] if publishable else [])

@@ -1,47 +1,28 @@
-# 任务 3：证据检索与候选提取
+# 证据与许可证检索
 
-**归属：任务 3。** 只改 `retrieval/`（以及 `frontend/src/modules/evidence/fields.ts` 这类字段定义）。
-判定、入图、批处理在 `../verification/`，不要在这里写结论。
+在 `backend/` 下运行 `python -m scripts.seed_verification modelbiome`，然后运行只读命令。
 
-## 交付
-
-| 能力 | 落点 | 状态 |
-|---|---|---|
-| 本地 modelCard 正文读取 | `sources.py` → `collect_local_documents` | 可用（fixtures） |
-| 明确规则的候选提取 | `extract.py` → `extract_candidates` | 可用（4 条规则） |
-| 本地配置（config.json）读取 | `sources.py` → `local_documents` | 可用（随 card 附带 config 时） |
-| 快照字段（五个父模型字段）读取 | `sources.py` | 待接 Model Biome 快照 |
-| 线上补查 Hugging Face | `sources.py` → `collect_hf_documents` | 未实现，显式报错 |
-| 检索记录（检查了哪些来源、失败原因） | `sources.SourceScan` | 结构已定，待接到接口 |
-
-## 验收对应
-
-- 能从真实模型卡提取**缺失**的上游候选及证据 → 用答辩案例
-  `stabilityai/stable-video-diffusion-img2vid-xt` 的 README 验证；
-- 也能为已有边收集支持或冲突材料 → 同一条关系可能有多句/多来源；
-- 返回已检查的来源和访问失败原因 → `SourceScan.checked` / `failures`。
-
-## 规则边界
-
-只认明确写法，宁可少召回：
-
-- `merged from X` / `merge of X` → merge
-- `fine-tuned from X` / `finetuned on X` / `based on X` → finetune
-- `LoRA adapter for X` / `adapter of X` → adapter
-
-拿到候选后不要自己改成结论；`quote` 保留原文（截断到 400 字符），
-`locator` 用行号，`revision` 有 commit SHA 就写，没有就留空并在页面标注快照。
-
-## 待办（按 v5 节奏）
-
-1. 第 2–3 天：把快照里的 `modelCard` / 父模型字段接进 `sources.py`；
-2. 第 8–10 天：`collect_hf_documents` 用 `huggingface_hub` 取 README/config.json，
-   403/404/超时分别记为 `access_denied` / `not_found` / `timeout`；
-3. 用 `docs/EVIDENCE_HANDOFF.md` 的样例补测试到 `tests/evidence/retrieval/`。
-
-## 测试
-
-```bash
-make test          # 全量
-.venv/bin/python -m pytest tests/evidence/retrieval -q
+```sh
+python -m modules.evidence.retrieval.pipeline stabilityai/stable-video-diffusion-img2vid-xt --snapshot modelbiome-0000-29a44d0cda88-cases
 ```
+
+`--parent` 指定上游，`--online` 开启 Hub 补查。线上文件固定到仓库提交。Model Biome 用分片版本标记正文与字段。hub-stats 的数据集提交和模型仓库提交具有不同的版本身份。
+
+`modelbiome.py` 默认导入六个真实验收仓库。使用 `python -m modules.evidence.retrieval.modelbiome --all` 导入整个固定分片。已索引的 Model Biome 正文也可供其他快照检索，结果保留原始版本。
+
+若任务 1 提供了额外本地材料，运行 `python -m modules.evidence.retrieval.material_index index.json`。JSON 示例中的版本、模型和原文均需换为实际来源。每条记录是这个仓库在索引中的完整材料，重复导入会替换该记录。
+
+```json
+{
+  "snapshot_id": "your-snapshot",
+  "cards": [{
+    "model_id": "org/child",
+    "path": "README.md",
+    "revision": "actual-source-revision",
+    "text": "This model was fine-tuned from org/base.",
+    "config": {"config.json": {"base_model": "org/base"}}
+  }]
+}
+```
+
+`revision` 可填原仓库 SHA 或材料所属快照标识；缺失或不能与声明图对齐的材料可供核验展示。各来源使用实际采集版本。完整接口与统计口径见[验收总结](../../../../任务3与4实现及验收总结.md)。
