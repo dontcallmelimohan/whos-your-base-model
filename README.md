@@ -15,7 +15,7 @@
 | 3 · 证据检索 | 本地模型卡和配置检索、按固定提交补查 Hugging Face、上下游许可证声明与证据定位 |
 | 4 · 核验与补全 | 单模型和本地批处理、四类结论、版本对齐检查、核验历史和自动补边 |
 
-Galaxy 全局点云是扩展项，当前导航入口为占位页。 [模块状态](frontend/src/modules/galaxy/README.md)
+Galaxy 全局点云是中期检查后的扩展。生成点云后可以在「大图」里按快照探索和搜索模型。 [Galaxy 说明](frontend/src/modules/galaxy/README.md)
 
 ## 启动演示
 
@@ -63,6 +63,10 @@ npm --prefix frontend run build
 全量导入使用 `--limit 0`。导入已有的 `models.parquet` 可通过 `PLATFORM_HUBSTATS` 指定文件路径，再运行 `(cd backend && python -m scripts.seed --source hubstats)`。
 SQLite 默认为仓库下的 `data/platform.db`，也可通过 `PLATFORM_DB` 指定。升级旧库前请备份，迁移 `003` 会将旧版已确认的非基线候选改为待核验并保留原复核记录。
 
+### 生成 Galaxy 大图
+
+导入快照后，从本仓库根目录执行 `(cd backend && python -m scripts.build_galaxy)`，再打开 [模型星系](http://127.0.0.1:8000/#/galaxy)。附加 `--snapshot <快照 ID>` 可以生成指定快照。生成文件保存在平台数据库旁，不必重新构建前端。
+
 ### 开发与验证
 
 ```bash
@@ -86,7 +90,7 @@ backend/
     evidence/
       retrieval/          任务 3：来源读取、规则提取、候选与证据
       verification/       任务 4：判定、核验记录、入图状态、批处理
-    galaxy/               扩展：大图（不在 v5 验收范围）
+    galaxy/               扩展：声明图点云预计算与读取
   scripts/seed.py         初始化数据
 frontend/
   src/app/                导航、路由、占位页

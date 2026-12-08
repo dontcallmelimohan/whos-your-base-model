@@ -4,8 +4,8 @@ import DataPage from '@/modules/data/DataPage.vue'
 import AnalysisPage from '@/modules/analysis/AnalysisPage.vue'
 import CatalogPage from '@/modules/catalog/CatalogPage.vue'
 import EvidencePage from '@/modules/evidence/EvidencePage.vue'
+import GalaxyPage from '@/modules/galaxy/GalaxyPage.vue'
 import LineagePage from '@/modules/lineage/LineagePage.vue'
-import PlaceholderPage from './PlaceholderPage.vue'
 
 /**
  * 路由登记处。
@@ -47,12 +47,8 @@ const router = createRouter({
     {
       path: '/galaxy',
       name: 'galaxy',
-      component: PlaceholderPage,
-      meta: {
-        title: '大图 Galaxy（扩展）',
-        owner: '扩展',
-        desc: '全量点云、家族着色、缩放平移。v5 不验收，组件放在 src/modules/galaxy/。',
-      },
+      component: GalaxyPage,
+      meta: { title: '模型星系', owner: '扩展' },
     },
     {
       path: '/analysis',

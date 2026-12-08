@@ -75,11 +75,49 @@ def count_relations(conn: sqlite3.Connection, snapshot_id: str, view: str = "dec
     return int(row["c"])
 
 
+def galaxy_models(conn: sqlite3.Connection, snapshot_id: str, limit: int) -> list[sqlite3.Row]:
+    """Connected models in download order, including placeholder endpoints."""
+    return conn.execute(
+        f"""WITH endpoints(model_id) AS (
+                SELECT parent_id FROM relations WHERE snapshot_id = :sid AND {view_filter()}
+                UNION
+                SELECT child_id FROM relations WHERE snapshot_id = :sid AND {view_filter()}
+            )
+            SELECT e.model_id, m.family, m.downloads, COALESCE(m.ghost, 1) AS ghost,
+                   COUNT(*) OVER () AS connected_total
+            FROM endpoints e LEFT JOIN models m ON m.snapshot_id = :sid AND m.model_id = e.model_id
+            ORDER BY COALESCE(m.downloads, 0) DESC, ghost, e.model_id
+            LIMIT :limit""",
+        {"sid": snapshot_id, "limit": limit},
+    ).fetchall()
+
+
+def galaxy_edges(conn: sqlite3.Connection, snapshot_id: str) -> sqlite3.Cursor:
+    return conn.execute(
+        f"""SELECT parent_id, child_id, relation_type FROM relations
+            WHERE snapshot_id = ? AND {view_filter()}
+            ORDER BY parent_id, child_id, relation_type""",
+        (snapshot_id,),
+    )
+
+
 def get_model(conn: sqlite3.Connection, snapshot_id: str, model_id: str) -> sqlite3.Row | None:
     return conn.execute(
         "SELECT * FROM models WHERE snapshot_id = ? AND model_id = ?",
         (snapshot_id, model_id),
     ).fetchone()
+
+
+def has_relation(conn: sqlite3.Connection, snapshot_id: str, model_id: str, view: str) -> bool:
+    """A model without catalog attributes can still be a valid graph endpoint."""
+    edge_filter = view_filter(view)
+    return conn.execute(
+        f"""SELECT 1 FROM relations WHERE snapshot_id=:sid AND parent_id=:model AND {edge_filter}
+            UNION ALL
+            SELECT 1 FROM relations WHERE snapshot_id=:sid AND child_id=:model AND {edge_filter}
+            LIMIT 1""",
+        {"sid": snapshot_id, "model": model_id},
+    ).fetchone() is not None
 
 
 def get_models(conn: sqlite3.Connection, snapshot_id: str, ids: Iterable[str]) -> dict[str, sqlite3.Row]:

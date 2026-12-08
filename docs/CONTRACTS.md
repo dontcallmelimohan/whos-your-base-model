@@ -187,14 +187,18 @@
 - `top_upstream` 按 `direct` 降序；`direct` 是直接下游数，`total` 是可达后代数（含间接），两者不可混用；
 - `parent_count` = 有下游的模型数，`root_count` = 没有上游的模型数。
 
-## 6. 待接入（扩展，不在 v5 验收范围）
+## 6. Galaxy 扩展
 
-```text
-GET /api/galaxy?family=&relation_type=&limit=
-GET /api/galaxy/point?model_id=
-```
+选定快照的声明图需要先由 `python -m scripts.build_galaxy` 生成。除元数据外，请求都携带元数据返回的 `snapshot_id` 和 `generation`。
 
-返回预计算坐标，前端不算布局。认领扩展项后再定义并补进本节。
+| 接口 | 返回 |
+|---|---|
+| `GET /api/galaxy?snapshot_id=` | 快照、生成版本、点数、快照内有声明关系的模型总数、半径和家族标签 |
+| `GET /api/galaxy/points` | `application/octet-stream`。每点对应 10 字节，依次保存全部 X、全部 Y、类别和大小 |
+| `GET /api/galaxy/search?q=` | 点云中按模型 ID 搜索，最多 12 条 |
+| `GET /api/galaxy/point?point_index=` 或 `?model_id=` | 该点的模型 ID、分组、类别、下载量及图内直接下游数 |
+
+快照尚未生成点云，或生成版本已过期时返回 `409 data_not_ready`。从点进入局部图时用同一 `snapshot_id` 和 `view=declared`。
 
 ## 7. 证据检索与核验（任务 3 产出，任务 4 判定/记录）
 

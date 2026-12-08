@@ -1,0 +1,211 @@
+// WebGL point rendering adapted from model-family-tree/site/galaxy.js.
+// Copyright (c) 2026 Hesham Haroon, MIT. See THIRD_PARTY_NOTICES.md.
+import { POINT_STYLES, type GalaxyMeta } from './api'
+
+const VERTEX_SHADER = `#version 300 es
+layout(location=0) in float x;
+layout(location=1) in float y;
+layout(location=2) in float kind;
+layout(location=3) in float size;
+uniform vec2 viewport, offset;
+uniform float zoom, dpr;
+uniform vec3 colors[7];
+out vec3 color;
+out float opacity;
+void main() {
+  vec2 p = vec2(x, y) * zoom + offset;
+  gl_Position = vec4(2.0 * p.x / viewport.x - 1.0, 1.0 - 2.0 * p.y / viewport.y, 0.0, 1.0);
+  bool root = kind == 5.0;
+  float base = root ? 3.2 : 0.9 + size / 255.0 * 1.7;
+  gl_PointSize = clamp(base * sqrt(zoom), root ? 3.2 : 1.7, root ? 26.0 : 14.0) * dpr;
+  color = colors[int(kind)];
+  opacity = root ? 1.0 : clamp(0.58 + 0.15 * log(1.0 + zoom), 0.58, 0.95);
+}`
+
+const FRAGMENT_SHADER = `#version 300 es
+precision mediump float;
+in vec3 color;
+in float opacity;
+out vec4 pixel;
+void main() {
+  float d = distance(gl_PointCoord, vec2(0.5));
+  float alpha = opacity * (1.0 - smoothstep(0.18, 0.5, d));
+  pixel = vec4(color * alpha, alpha);
+}`
+
+function createProgram(gl: WebGL2RenderingContext) {
+  const program = gl.createProgram()
+  if (!program) throw new Error('无法创建 Galaxy 着色程序。')
+  for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX_SHADER], [gl.FRAGMENT_SHADER, FRAGMENT_SHADER]] as const) {
+    const shader = gl.createShader(type)
+    if (!shader) continue
+    gl.shaderSource(shader, source)
+    gl.compileShader(shader)
+    gl.attachShader(program, shader)
+    gl.deleteShader(shader)
+  }
+  gl.linkProgram(program)
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    gl.deleteProgram(program)
+    throw new Error('无法初始化 Galaxy 着色程序。')
+  }
+  return program
+}
+
+export function createRenderer(canvas: HTMLCanvasElement, overlay: HTMLCanvasElement, meta: GalaxyMeta, data: ArrayBuffer) {
+  if (data.byteLength !== meta.n * 10) throw new Error('Galaxy 点云数据长度不匹配。')
+  const x = new Float32Array(data, 0, meta.n)
+  const y = new Float32Array(data, 4 * meta.n, meta.n)
+  const kinds = new Uint8Array(data, 8 * meta.n, meta.n)
+  const sizes = new Uint8Array(data, 9 * meta.n, meta.n)
+  const context = canvas.getContext('webgl2', { alpha: false, antialias: false })
+  const labels = overlay.getContext('2d')
+  if (!context || !labels) throw new Error('当前浏览器未提供 WebGL2，可以用模型搜索打开局部谱系。')
+  const gl = context
+  const ctx = labels
+  const program = createProgram(gl)
+  gl.useProgram(program)
+  const buffers = [x, y, kinds, sizes].map((values, index) => {
+    const buffer = gl.createBuffer()
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
+    gl.bufferData(gl.ARRAY_BUFFER, values, gl.STATIC_DRAW)
+    gl.enableVertexAttribArray(index)
+    gl.vertexAttribPointer(index, 1, index < 2 ? gl.FLOAT : gl.UNSIGNED_BYTE, false, 0, 0)
+    return buffer
+  })
+  const colorValues = POINT_STYLES.flatMap(({ color }) => [1, 3, 5].map(start => parseInt(color.slice(start, start + 2), 16) / 255))
+  gl.uniform3fv(gl.getUniformLocation(program, 'colors[0]'), colorValues)
+  gl.enable(gl.BLEND)
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+  const uniforms = {
+    viewport: gl.getUniformLocation(program, 'viewport'),
+    offset: gl.getUniformLocation(program, 'offset'),
+    zoom: gl.getUniformLocation(program, 'zoom'),
+    dpr: gl.getUniformLocation(program, 'dpr'),
+  }
+
+  let width = 1, height = 1, dpr = 1, scale = 1
+  let offsetX = 0, offsetY = 0
+  let selected: number | null = null
+  let frame = 0
+
+  function draw() {
+    frame = 0
+    gl.clearColor(0.027, 0.039, 0.07, 1)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    gl.uniform2f(uniforms.viewport, width, height)
+    gl.uniform2f(uniforms.offset, offsetX, offsetY)
+    gl.uniform1f(uniforms.zoom, scale)
+    gl.uniform1f(uniforms.dpr, dpr)
+    gl.drawArrays(gl.POINTS, 0, meta.n)
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.clearRect(0, 0, width, height)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'bottom'
+    const labelsPlaced: { left: number; right: number; top: number; bottom: number }[] = []
+    for (const family of meta.families) {
+      const r = family.radius * scale
+      const cx = family.x * scale + offsetX, cy = family.y * scale + offsetY
+      if (r < 19 || cx + r < 0 || cx - r > width || cy + r < 0 || cy - r > height) continue
+      ctx.beginPath()
+      ctx.arc(cx, cy, r, 0, Math.PI * 2)
+      ctx.strokeStyle = '#9eb5e735'
+      ctx.stroke()
+      const fontSize = Math.min(18, Math.max(11, r / 8))
+      ctx.font = `500 ${fontSize}px system-ui, sans-serif`
+      const halfWidth = (ctx.measureText(family.name).width + 8) / 2
+      const box = { left: cx - halfWidth, right: cx + halfWidth, top: cy - r - 4 - fontSize, bottom: cy - r - 4 }
+      if (box.top < 0 || labelsPlaced.some(label => box.left < label.right && box.right > label.left &&
+        box.top < label.bottom && box.bottom > label.top)) continue
+      labelsPlaced.push(box)
+      ctx.fillStyle = '#c2d1ed'
+      ctx.fillText(family.name, cx, box.bottom)
+    }
+    if (selected !== null) {
+      ctx.beginPath()
+      ctx.arc(x[selected] * scale + offsetX, y[selected] * scale + offsetY, 12, 0, Math.PI * 2)
+      ctx.strokeStyle = '#ffffff'
+      ctx.lineWidth = 1.5
+      ctx.stroke()
+      ctx.lineWidth = 1
+    }
+  }
+
+  function schedule() {
+    if (!frame) frame = requestAnimationFrame(draw)
+  }
+
+  const fitScale = () => Math.min(width, height) / (2.18 * meta.radius)
+
+  function fit() {
+    scale = fitScale()
+    offsetX = width / 2
+    offsetY = height / 2
+    schedule()
+  }
+
+  function resize() {
+    const bounds = canvas.getBoundingClientRect()
+    if (!bounds.width || !bounds.height) return
+    offsetX += (bounds.width - width) / 2
+    offsetY += (bounds.height - height) / 2
+    width = bounds.width
+    height = bounds.height
+    dpr = Math.min(window.devicePixelRatio || 1, 2)
+    canvas.width = overlay.width = Math.round(width * dpr)
+    canvas.height = overlay.height = Math.round(height * dpr)
+    gl.viewport(0, 0, canvas.width, canvas.height)
+    schedule()
+  }
+
+  const observer = new ResizeObserver(resize)
+  observer.observe(canvas)
+  resize()
+  fit()
+
+  return {
+    fit,
+    pan(dx: number, dy: number) {
+      offsetX += dx
+      offsetY += dy
+      schedule()
+    },
+    zoom(factor: number, centerX = width / 2, centerY = height / 2) {
+      const next = Math.max(fitScale() / 2, Math.min(Math.max(fitScale() * 2, 120), scale * factor))
+      offsetX = centerX + (offsetX - centerX) * next / scale
+      offsetY = centerY + (offsetY - centerY) * next / scale
+      scale = next
+      schedule()
+    },
+    focus(index: number) {
+      scale = Math.max(scale, 12)
+      offsetX = width / 2 - x[index] * scale
+      offsetY = height / 2 - y[index] * scale
+      schedule()
+    },
+    select(index: number | null) {
+      selected = index
+      schedule()
+    },
+    pick(px: number, py: number) {
+      let hit: number | null = null
+      let distance = (11 / scale) ** 2
+      const wx = (px - offsetX) / scale, wy = (py - offsetY) / scale
+      for (let i = 0; i < meta.n; i++) {
+        const d = (x[i] - wx) ** 2 + (y[i] - wy) ** 2
+        if (d < distance) {
+          hit = i
+          distance = d
+        }
+      }
+      return hit
+    },
+    destroy() {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+      for (const buffer of buffers) gl.deleteBuffer(buffer)
+      gl.deleteProgram(program)
+    },
+  }
+}

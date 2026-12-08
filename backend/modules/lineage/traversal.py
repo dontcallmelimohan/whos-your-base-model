@@ -72,7 +72,7 @@ def build_downstream_page(
     after: str | None,
 ) -> DownstreamPage:
     root_row = graph_read.get_model(conn, snapshot_id, root_id)
-    if root_row is None:
+    if root_row is None and not graph_read.has_relation(conn, snapshot_id, root_id, view):
         raise not_found(f"模型不存在: {root_id}", {"snapshot_id": snapshot_id})
 
     total, child_ids, rows, next_cursor = graph_read.read_downstream_page(
@@ -116,7 +116,7 @@ def build_local_graph(
         )
 
     root_row = graph_read.get_model(conn, snapshot_id, root_id)
-    if root_row is None:
+    if root_row is None and not graph_read.has_relation(conn, snapshot_id, root_id, view):
         raise not_found(f"模型不存在: {root_id}", {"snapshot_id": snapshot_id})
 
     directions = ["upstream", "downstream"] if direction == "both" else [direction]

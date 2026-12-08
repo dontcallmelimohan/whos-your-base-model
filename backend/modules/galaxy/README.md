@@ -1,24 +1,7 @@
-# 大图 Galaxy（扩展，不在 v5 验收范围）
+# Galaxy 离线布局
 
-**状态：保留占位。** v5 的图形可视化集中在任务 2 的局部图；全量点云是扩展项，
-认领前先说明，不要为它改公共契约。
+从 `backend/` 运行 `python -m scripts.build_galaxy --snapshot <快照 ID>`。省略 `--snapshot` 时使用平台默认快照。生成器只读平台的声明图，点云索引存到数据库旁的 `<数据库文件名>.galaxy/` 目录。重新生成同一快照时会原子替换文件。
 
-## 这里放什么
+点云覆盖有声明关系的模型。超过 20 万个时按下载量选取最多 20 万个候选点，再保留所选节点之间的连边。每个模型只布局一次，多上游关系和完整的关系类型仍可在同快照局部谱系图里查看。缺少属性的关系端点显示为占位点。
 
-全局点云接口：`/api/galaxy`、`/api/galaxy/point`（未实现）。
-
-- 坐标在离线阶段算好（复用 model-family-tree 的 galaxy 布局），接口只读结果；
-- 前端不负责布局，只负责渲染与交互；
-- 依赖 `shared/` 的契约；不 import 其他 modules。
-
-## 验收标准（若认领）
-
-- 首屏 ≤ 5MB、≤ 3s 可交互，超过 20 万点降采样；
-- 只读 `shared/`（后端）或 `@/shared`（前端），不 import 其他人的模块；
-- 测试放 `tests/galaxy/`，并在本文件更新状态。
-
-## 怎么开始
-
-1. 读 `docs/CONTRACTS.md` 第 6 节；
-2. 后端在 `backend/modules/galaxy/` 建 `router.py`，在 `app.py` 加一行 `include_router`；
-3. 前端在 `src/app/router.ts` 把 `PlaceholderPage` 换成自己的页面组件。
+点云坐标按 `x float32[]`、`y float32[]`、`kind uint8[]`、`size uint8[]` 保存，浮点数使用小端序。模型 ID 和详情通过同一生成版本的索引查询。HTTP 接口见 [接口契约](../../../docs/CONTRACTS.md#6-galaxy-扩展)。

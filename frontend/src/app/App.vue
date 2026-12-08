@@ -63,7 +63,7 @@ onMounted(refresh)
       </div>
     </header>
 
-    <main class="content" :class="{ 'content-wide': route.name === 'catalog' || route.name === 'data' }">
+    <main class="content" :class="{ 'content-wide': route.name === 'catalog' || route.name === 'data' || route.name === 'galaxy' }">
       <RouterView @data-updated="refresh" />
       <p class="footnote">
         数据来源 hub-stats（Apache-2.0）· 字段口径与界面参考
