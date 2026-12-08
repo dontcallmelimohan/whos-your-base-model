@@ -5,7 +5,10 @@ import { useRoute, useRouter } from 'vue-router'
 import { ApiError, api, errorText } from '@/shared/api'
 import type { ItemList, Snapshot } from '@/shared/types'
 
-import { fetchGalaxy, fetchPoint, fetchPositions, POINT_STYLES, searchGalaxy, type GalaxyMeta, type GalaxyPoint } from './api'
+import {
+  fetchClusters, fetchGalaxy, fetchPoint, fetchPositions, POINT_STYLES, searchGalaxy,
+  type GalaxyCluster, type GalaxyMeta, type GalaxyPoint, type PointKind,
+} from './api'
 import { createRenderer } from './renderer'
 
 const route = useRoute()
@@ -18,6 +21,11 @@ const snapshotId = computed({
 const canvas = ref<HTMLCanvasElement>()
 const overlay = ref<HTMLCanvasElement>()
 const meta = ref<GalaxyMeta>()
+const clusters = ref<GalaxyCluster[]>([])
+const clusterName = ref('')
+const pointKind = ref<PointKind | ''>('')
+const visibleCount = ref(0)
+const hasFilter = computed(() => !!(clusterName.value || pointKind.value))
 const selected = ref<GalaxyPoint>()
 const query = ref('')
 const results = ref<GalaxyPoint[] | null>(null)
@@ -28,9 +36,13 @@ const actionError = ref('')
 const missing = ref(false)
 const reload = ref(0)
 const dragging = ref(false)
+const tooltip = ref<{ modelId: string; x: number; y: number }>()
 const label = (kind: GalaxyPoint['kind']) => POINT_STYLES.find(style => style.kind === kind)?.label
 let renderer: ReturnType<typeof createRenderer> | undefined
 let action = 0
+let hoverRequest = 0
+let hoverTimer: number | undefined
+const pointCache = new Map<number, GalaxyPoint>()
 let pointer: { id: number; x: number; y: number } | null = null
 
 onMounted(async () => {
@@ -53,11 +65,18 @@ watch([snapshotId, reload], async ([id], _, cleanup) => {
   cleanup(() => request.abort())
   renderer?.destroy()
   renderer = undefined
+  clearHover()
+  pointCache.clear()
+  pointer = null
+  dragging.value = false
   action++
   loading.value = true
   searching.value = false
   missing.value = false
   meta.value = selected.value = undefined
+  clusters.value = []
+  clusterName.value = pointKind.value = ''
+  visibleCount.value = 0
   results.value = null
   loadError.value = actionError.value = ''
   try {
@@ -65,7 +84,12 @@ watch([snapshotId, reload], async ([id], _, cleanup) => {
     if (request.signal.aborted) return
     meta.value = info
     if (!info.n) return
-    const data = await fetchPositions(info, request.signal)
+    const [data, clusterResult] = await Promise.all([
+      fetchPositions(info, request.signal), fetchClusters(info, request.signal),
+    ])
+    if (request.signal.aborted) return
+    clusters.value = clusterResult.items
+    visibleCount.value = info.n
     await nextTick()
     if (!request.signal.aborted && canvas.value && overlay.value) {
       renderer = createRenderer(canvas.value, overlay.value, info, data)
@@ -81,8 +105,26 @@ watch([snapshotId, reload], async ([id], _, cleanup) => {
 
 onBeforeUnmount(() => {
   action++
+  clearHover()
   renderer?.destroy()
 })
+
+watch([clusterName, pointKind], ([group, kind]) => {
+  action++
+  clearHover()
+  searching.value = false
+  results.value = null
+  actionError.value = ''
+  if (selected.value && ((group && selected.value.cluster !== group) || (kind && selected.value.kind !== kind))) {
+    select()
+  }
+  const cluster = clusters.value.find(item => item.name === group)
+  visibleCount.value = renderer?.filter(cluster, kind) ?? cluster?.count ?? meta.value?.n ?? 0
+})
+
+function resetFilters() {
+  clusterName.value = pointKind.value = ''
+}
 
 function select(point?: GalaxyPoint, focus = false) {
   selected.value = point
@@ -104,8 +146,9 @@ async function search() {
   searching.value = true
   actionError.value = ''
   try {
-    const { items } = await searchGalaxy(info, term)
+    const { items } = await searchGalaxy(info, term, clusterName.value, pointKind.value)
     if (request !== action) return
+    for (const point of items) pointCache.set(point.point_index, point)
     results.value = items
     if (items.length === 1 || items[0]?.model_id.toLowerCase() === term.toLowerCase()) {
       select(items[0], true)
@@ -115,6 +158,14 @@ async function search() {
   } finally {
     if (request === action) searching.value = false
   }
+}
+
+async function lookupPoint(info: GalaxyMeta, index: number) {
+  const cached = pointCache.get(index)
+  if (cached) return cached
+  const point = await fetchPoint(info, index)
+  if (meta.value?.generation === info.generation) pointCache.set(index, point)
+  return point
 }
 
 async function pick(x: number, y: number) {
@@ -128,21 +179,55 @@ async function pick(x: number, y: number) {
     return
   }
   try {
-    const point = await fetchPoint(info, index)
+    const point = await lookupPoint(info, index)
     if (request === action) select(point)
   } catch (error) {
     if (request === action) actionError.value = errorText(error)
   }
 }
 
+function clearHover() {
+  hoverRequest++
+  window.clearTimeout(hoverTimer)
+  tooltip.value = undefined
+}
+
+function hover(event: PointerEvent) {
+  const info = meta.value, bounds = canvas.value?.getBoundingClientRect()
+  if (!renderer || !info || !bounds || event.pointerType !== 'mouse') return
+  clearHover()
+  const request = hoverRequest
+  const x = event.clientX - bounds.left, y = event.clientY - bounds.top
+  hoverTimer = window.setTimeout(async () => {
+    const index = renderer?.pick(x, y)
+    if (index == null) return
+    try {
+      const point = await lookupPoint(info, index)
+      if (request !== hoverRequest) return
+      tooltip.value = {
+        modelId: point.model_id,
+        x: Math.max(8, Math.min(x + 12, bounds.width - 248)),
+        y: y > bounds.height - 54 ? y - 40 : y + 12,
+      }
+    } catch {
+      // Hover is optional; clicking the point surfaces lookup errors.
+    }
+  }, 140)
+}
+
 function startDrag(event: PointerEvent) {
   if (!renderer || event.button !== 0 || pointer) return
+  clearHover()
   pointer = { id: event.pointerId, x: event.clientX, y: event.clientY }
   canvas.value?.setPointerCapture(event.pointerId)
 }
 
 function move(event: PointerEvent) {
-  if (!pointer || pointer.id !== event.pointerId) return
+  if (!pointer) {
+    hover(event)
+    return
+  }
+  if (pointer.id !== event.pointerId) return
   const dx = event.clientX - pointer.x, dy = event.clientY - pointer.y
   if (!dragging.value && Math.hypot(dx, dy) < 4) return
   dragging.value = true
@@ -163,14 +248,15 @@ function endDrag(event: PointerEvent) {
 
 function wheel(event: WheelEvent) {
   if (!renderer || !canvas.value) return
+  clearHover()
   event.preventDefault()
   const bounds = canvas.value.getBoundingClientRect()
   const delta = event.deltaY * (event.deltaMode === 1 ? 16 : 1)
   renderer.zoom(Math.exp(-delta * 0.0015), event.clientX - bounds.left, event.clientY - bounds.top)
 }
 
-function scaleBy(factor: number) { renderer?.zoom(factor) }
-function fitAll() { renderer?.fit() }
+function scaleBy(factor: number) { clearHover(); renderer?.zoom(factor) }
+function fitAll() { clearHover(); renderer?.fit() }
 </script>
 
 <template>
@@ -192,8 +278,11 @@ function fitAll() { renderer?.fit() }
         <div v-show="meta?.n" class="stage">
           <canvas ref="canvas" aria-label="模型谱系点云" role="img" :class="{ dragging }"
             @pointerdown="startDrag" @pointermove="move" @pointerup="endDrag"
-            @pointercancel="endDrag" @lostpointercapture="endDrag" @wheel="wheel" />
+            @pointercancel="endDrag" @lostpointercapture="endDrag" @pointerleave="clearHover" @wheel="wheel" />
           <canvas ref="overlay" class="map-labels" aria-hidden="true" />
+          <div v-if="tooltip" class="point-tooltip" role="tooltip" :style="{ left: `${tooltip.x}px`, top: `${tooltip.y}px` }">
+            {{ tooltip.modelId }}
+          </div>
         </div>
         <div v-if="loading || loadError || !meta?.n" class="map-state">
           <p v-if="loading" role="status">正在读取点云…</p>
@@ -210,13 +299,30 @@ function fitAll() { renderer?.fit() }
           <button type="button" aria-label="缩小" @click="scaleBy(1 / 1.35)">−</button>
           <button type="button" @click="fitAll">全图</button>
         </div>
+        <p v-if="hasFilter && !visibleCount && !loadError" class="map-empty" role="status">当前筛选下没有可显示的模型。</p>
       </div>
 
       <aside class="galaxy-sidebar">
         <div class="galaxy-stats" v-if="meta">
           <strong>{{ meta.n.toLocaleString() }} 个模型</strong>
           <div class="small muted">{{ meta.family_count.toLocaleString() }} 个分组 · 声明图 · {{ meta.snapshot_date }}</div>
+          <div v-if="hasFilter" class="small" role="status">当前显示 {{ visibleCount.toLocaleString() }} / {{ meta.n.toLocaleString() }} 个点</div>
           <p v-if="meta.n < meta.connected_total" class="small muted">快照共 {{ meta.connected_total.toLocaleString() }} 个有关系的模型。大图优先展示下载量较高且保有连边的模型。</p>
+        </div>
+        <div v-if="meta?.n && !loading" class="galaxy-filters">
+          <label for="galaxy-cluster">家族筛选</label>
+          <select id="galaxy-cluster" v-model="clusterName">
+            <option value="">全部家族</option>
+            <option v-for="cluster in clusters" :key="cluster.name" :value="cluster.name">{{ cluster.name }}（{{ cluster.count.toLocaleString() }}）</option>
+          </select>
+          <div class="point-legend" role="group" aria-label="关系类型筛选">
+            <button type="button" :aria-pressed="!pointKind" @click="pointKind = ''">全部类型</button>
+            <button v-for="style in POINT_STYLES" :key="style.kind" type="button"
+              :aria-pressed="pointKind === style.kind" @click="pointKind = style.kind">
+              <span :style="{ backgroundColor: style.color }" aria-hidden="true" />{{ style.label }}
+            </button>
+          </div>
+          <button v-if="hasFilter" class="clear-filter ghost" type="button" @click="resetFilters">清除筛选</button>
         </div>
         <form class="galaxy-search" @submit.prevent="search">
           <label for="galaxy-search">搜索模型</label>
@@ -227,7 +333,7 @@ function fitAll() { renderer?.fit() }
         </form>
         <p v-if="actionError" class="small" role="alert">{{ actionError }}</p>
         <template v-if="results">
-          <p v-if="!results.length" class="small muted" role="status">点云中没有匹配的模型。</p>
+          <p v-if="!results.length" class="small muted" role="status">当前筛选下没有匹配的模型。</p>
           <ul v-else class="search-results" aria-label="模型搜索结果">
             <li v-for="point in results" :key="point.point_index">
               <button class="ghost" @click="choose(point)">{{ point.model_id }}</button>
@@ -244,11 +350,6 @@ function fitAll() { renderer?.fit() }
           </dl>
           <RouterLink :to="{ name: 'lineage', query: { model: selected.model_id, snapshot: meta.snapshot_id, view: 'declared' } }">打开局部谱系 →</RouterLink>
         </article>
-        <ul class="point-legend" aria-label="点颜色图例">
-          <li v-for="style in POINT_STYLES" :key="style.kind">
-            <span :style="{ backgroundColor: style.color }" aria-hidden="true" />{{ style.label }}
-          </li>
-        </ul>
       </aside>
     </div>
   </section>
@@ -264,6 +365,9 @@ function fitAll() { renderer?.fit() }
 canvas { cursor: grab; touch-action: none; }
 canvas.dragging { cursor: grabbing; }
 .map-labels { pointer-events: none; }
+.point-tooltip, .map-empty { position: absolute; padding: 5px 9px; border: 1px solid #4b5a78; border-radius: var(--radius); background: #161f34; color: #edf1ff; font-size: 12px; }
+.point-tooltip { pointer-events: none; max-width: min(15rem, calc(100% - 16px)); overflow-wrap: anywhere; }
+.map-empty { top: 12px; left: 12px; margin: 0; }
 .map-state { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; padding: 18px; text-align: center; color: #edf1ff; }
 .map-state code { max-width: 100%; overflow-wrap: anywhere; color: var(--fg); }
 .map-zoom { position: absolute; left: 12px; bottom: 12px; }
@@ -272,7 +376,9 @@ canvas.dragging { cursor: grabbing; }
 .galaxy-stats, .point-card { padding: 13px; border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
 .galaxy-stats strong { display: block; margin-bottom: 3px; }
 .galaxy-stats p { margin: 8px 0 0; }
-.galaxy-search { display: grid; gap: 5px; font-size: 13px; }
+.galaxy-search, .galaxy-filters { display: grid; gap: 7px; font-size: 13px; }
+.galaxy-filters select { width: 100%; min-width: 0; }
+.clear-filter { justify-self: start; }
 .search-row { flex-wrap: nowrap; }
 .search-row input { min-width: 0; flex: 1; }
 .search-results, .point-legend { list-style: none; padding: 0; margin: 0; }
@@ -282,8 +388,9 @@ canvas.dragging { cursor: grabbing; }
 .point-card p { margin: 5px 0; }
 .point-card dl { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: 13px; margin: 8px 0; }
 .point-card dd { margin: 0; }
-.point-legend { display: flex; flex-wrap: wrap; gap: 5px 12px; font-size: 12px; color: var(--muted); }
-.point-legend li { display: inline-flex; align-items: center; gap: 5px; }
+.point-legend { display: flex; flex-wrap: wrap; gap: 5px; }
+.point-legend button { display: inline-flex; align-items: center; gap: 5px; padding: 4px 7px; background: var(--bg); color: var(--muted); border-color: var(--line); font-size: 12px; }
+.point-legend button[aria-pressed="true"] { color: var(--accent-ink); background: var(--card); border-color: var(--accent-ink); }
 .point-legend span { width: 8px; height: 8px; border-radius: 50%; }
 @media (max-width: 760px) {
   .galaxy-head { display: grid; gap: 12px; }

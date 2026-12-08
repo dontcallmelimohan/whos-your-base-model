@@ -61,6 +61,16 @@ def test_snapshot_layout_is_searchable_and_keeps_one_point_per_model(galaxy_clie
     assert detail.json() == child
     assert child["kind"] == "finetune"
 
+    groups = galaxy_client.get("/api/galaxy/clusters", params=version).json()["items"]
+    assert sum(group["count"] for group in groups) == meta["n"]
+    for group in groups:
+        point_indexes = sorted(point["point_index"] for point in matches if point["cluster"] == group["name"])
+        assert point_indexes == list(range(group["start"], group["start"] + group["count"]))
+    filtered = galaxy_client.get("/api/galaxy/search", params={
+        **version, "q": "org/", "cluster": "base-group", "kind": "finetune",
+    })
+    assert filtered.json()["items"] == [child]
+
     ghost_params = {"snapshot_id": "graph", "model_id": "org/ghost"}
     lineage = galaxy_client.get("/api/graph", params=ghost_params)
     assert lineage.status_code == 200
@@ -77,6 +87,7 @@ def test_regenerated_point_index_cannot_be_used_with_an_older_layout(galaxy_clie
     stale = {"snapshot_id": "graph", "generation": old["generation"]}
     assert galaxy_client.get("/api/galaxy/points", params=stale).status_code == 409
     assert galaxy_client.get("/api/galaxy/point", params={**stale, "point_index": 0}).status_code == 409
+    assert galaxy_client.get("/api/galaxy/clusters", params=stale).status_code == 409
 
     empty = build("empty")
     assert empty["n"] == empty["connected_total"] == 0

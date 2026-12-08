@@ -39,7 +39,8 @@ def positions(snapshot_id: str, generation: str, conn: sqlite3.Connection = Depe
 
 
 @router.get("/search")
-def search(snapshot_id: str, generation: str, q: str = Query(min_length=1, max_length=200),
+def search(snapshot_id: str, generation: str, cluster: str | None = None, kind: str | None = None,
+           q: str = Query(min_length=1, max_length=200),
            conn: sqlite3.Connection = Depends(get_conn)):
     term = q.strip()
     if not term:
@@ -47,9 +48,21 @@ def search(snapshot_id: str, generation: str, q: str = Query(min_length=1, max_l
     with _open(conn, snapshot_id, generation) as (artifact, _):
         rows = artifact.execute("""
             SELECT * FROM points WHERE instr(lower(model_id), lower(:q)) > 0
+              AND (:cluster IS NULL OR cluster = :cluster) AND (:kind IS NULL OR kind = :kind)
             ORDER BY lower(model_id) = lower(:q) DESC, length(model_id), model_id
             LIMIT 12
-        """, {"q": term}).fetchall()
+        """, {"q": term, "cluster": cluster, "kind": kind}).fetchall()
+    return {"items": [dict(row) for row in rows]}
+
+
+@router.get("/clusters")
+def clusters(snapshot_id: str, generation: str, conn: sqlite3.Connection = Depends(get_conn)):
+    # Points are stored in contiguous blocks by cluster by both the original and current builder.
+    with _open(conn, snapshot_id, generation) as (artifact, _):
+        rows = artifact.execute("""
+            SELECT cluster AS name, min(point_index) AS start, count(*) AS count
+            FROM points GROUP BY cluster ORDER BY count DESC, name COLLATE NOCASE
+        """).fetchall()
     return {"items": [dict(row) for row in rows]}
 
 

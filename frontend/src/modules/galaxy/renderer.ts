@@ -1,6 +1,6 @@
 // WebGL point rendering adapted from model-family-tree/site/galaxy.js.
 // Copyright (c) 2026 Hesham Haroon, MIT. See THIRD_PARTY_NOTICES.md.
-import { POINT_STYLES, type GalaxyMeta } from './api'
+import { POINT_STYLES, type GalaxyCluster, type GalaxyMeta, type PointKind } from './api'
 
 const VERTEX_SHADER = `#version 300 es
 layout(location=0) in float x;
@@ -9,12 +9,15 @@ layout(location=2) in float kind;
 layout(location=3) in float size;
 uniform vec2 viewport, offset;
 uniform float zoom, dpr;
+uniform int filterKind;
 uniform vec3 colors[7];
 out vec3 color;
 out float opacity;
 void main() {
   vec2 p = vec2(x, y) * zoom + offset;
-  gl_Position = vec4(2.0 * p.x / viewport.x - 1.0, 1.0 - 2.0 * p.y / viewport.y, 0.0, 1.0);
+  gl_Position = filterKind < 0 || int(kind) == filterKind
+    ? vec4(2.0 * p.x / viewport.x - 1.0, 1.0 - 2.0 * p.y / viewport.y, 0.0, 1.0)
+    : vec4(2.0, 2.0, 0.0, 1.0);
   bool root = kind == 5.0;
   float base = root ? 3.2 : 0.9 + size / 255.0 * 1.7;
   gl_PointSize = clamp(base * sqrt(zoom), root ? 3.2 : 1.7, root ? 26.0 : 14.0) * dpr;
@@ -82,12 +85,19 @@ export function createRenderer(canvas: HTMLCanvasElement, overlay: HTMLCanvasEle
     offset: gl.getUniformLocation(program, 'offset'),
     zoom: gl.getUniformLocation(program, 'zoom'),
     dpr: gl.getUniformLocation(program, 'dpr'),
+    filterKind: gl.getUniformLocation(program, 'filterKind'),
   }
 
   let width = 1, height = 1, dpr = 1, scale = 1
   let offsetX = 0, offsetY = 0
   let selected: number | null = null
+  let cluster: GalaxyCluster | undefined
+  let kind = -1
   let frame = 0
+
+  const rangeStart = () => cluster?.start ?? 0
+  const rangeEnd = () => cluster ? cluster.start + cluster.count : meta.n
+  const matches = (index: number) => kind < 0 || kinds[index] === kind
 
   function draw() {
     frame = 0
@@ -97,7 +107,8 @@ export function createRenderer(canvas: HTMLCanvasElement, overlay: HTMLCanvasEle
     gl.uniform2f(uniforms.offset, offsetX, offsetY)
     gl.uniform1f(uniforms.zoom, scale)
     gl.uniform1f(uniforms.dpr, dpr)
-    gl.drawArrays(gl.POINTS, 0, meta.n)
+    gl.uniform1i(uniforms.filterKind, kind)
+    gl.drawArrays(gl.POINTS, rangeStart(), rangeEnd() - rangeStart())
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, width, height)
@@ -105,6 +116,7 @@ export function createRenderer(canvas: HTMLCanvasElement, overlay: HTMLCanvasEle
     ctx.textBaseline = 'bottom'
     const labelsPlaced: { left: number; right: number; top: number; bottom: number }[] = []
     for (const family of meta.families) {
+      if (cluster && family.name !== cluster.name) continue
       const r = family.radius * scale
       const cx = family.x * scale + offsetX, cy = family.y * scale + offsetY
       if (r < 19 || cx + r < 0 || cx - r > width || cy + r < 0 || cy - r > height) continue
@@ -145,6 +157,19 @@ export function createRenderer(canvas: HTMLCanvasElement, overlay: HTMLCanvasEle
     schedule()
   }
 
+  function fitCluster() {
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
+    for (let i = rangeStart(); i < rangeEnd(); i++) {
+      left = Math.min(left, x[i]); right = Math.max(right, x[i])
+      top = Math.min(top, y[i]); bottom = Math.max(bottom, y[i])
+    }
+    scale = Math.max(fitScale(), Math.min(width / Math.max(1, right - left + 4),
+      height / Math.max(1, bottom - top + 4), Math.max(fitScale() * 2, 120)) * 0.75)
+    offsetX = width / 2 - (left + right) * scale / 2
+    offsetY = height / 2 - (top + bottom) * scale / 2
+    schedule()
+  }
+
   function resize() {
     const bounds = canvas.getBoundingClientRect()
     if (!bounds.width || !bounds.height) return
@@ -166,6 +191,22 @@ export function createRenderer(canvas: HTMLCanvasElement, overlay: HTMLCanvasEle
 
   return {
     fit,
+    filter(group: GalaxyCluster | undefined, pointKind: PointKind | '') {
+      const changedGroup = cluster?.name !== group?.name
+      cluster = group
+      kind = POINT_STYLES.findIndex(style => style.kind === pointKind)
+      let count = 0
+      for (let i = rangeStart(); i < rangeEnd(); i++) {
+        if (matches(i)) count++
+      }
+      if (changedGroup) {
+        if (cluster) fitCluster()
+        else fit()
+      } else {
+        schedule()
+      }
+      return count
+    },
     pan(dx: number, dy: number) {
       offsetX += dx
       offsetY += dy
@@ -192,7 +233,8 @@ export function createRenderer(canvas: HTMLCanvasElement, overlay: HTMLCanvasEle
       let hit: number | null = null
       let distance = (11 / scale) ** 2
       const wx = (px - offsetX) / scale, wy = (py - offsetY) / scale
-      for (let i = 0; i < meta.n; i++) {
+      for (let i = rangeStart(); i < rangeEnd(); i++) {
+        if (!matches(i)) continue
         const d = (x[i] - wx) ** 2 + (y[i] - wy) ** 2
         if (d < distance) {
           hit = i

@@ -195,7 +195,8 @@
 |---|---|
 | `GET /api/galaxy?snapshot_id=` | 快照、生成版本、点数、快照内有声明关系的模型总数、半径和家族标签 |
 | `GET /api/galaxy/points` | `application/octet-stream`。每点对应 10 字节，依次保存全部 X、全部 Y、类别和大小 |
-| `GET /api/galaxy/search?q=` | 点云中按模型 ID 搜索，最多 12 条 |
+| `GET /api/galaxy/clusters` | 全部分组的名称、起始点序号和点数 |
+| `GET /api/galaxy/search?q=` | 点云中按模型 ID 搜索，支持 `cluster` 和 `kind` 筛选，最多 12 条 |
 | `GET /api/galaxy/point?point_index=` 或 `?model_id=` | 该点的模型 ID、分组、类别、下载量及图内直接下游数 |
 
 快照尚未生成点云，或生成版本已过期时返回 `409 data_not_ready`。从点进入局部图时用同一 `snapshot_id` 和 `view=declared`。

@@ -10,7 +10,13 @@ export const POINT_STYLES = [
   { kind: 'ghost', label: '属性未收录', color: '#8b8b9b' },
 ] as const
 
-type PointKind = (typeof POINT_STYLES)[number]['kind']
+export type PointKind = (typeof POINT_STYLES)[number]['kind']
+
+export interface GalaxyCluster {
+  name: string
+  start: number
+  count: number
+}
 
 export interface GalaxyMeta {
   snapshot_id: string
@@ -44,8 +50,11 @@ export async function fetchPositions(meta: Version, signal: AbortSignal) {
   return response.arrayBuffer()
 }
 
-export const searchGalaxy = (meta: Version, q: string) =>
-  api<{ items: GalaxyPoint[] }>(`/api/galaxy/search${buildQuery({ ...version(meta), q })}`)
+export const fetchClusters = (meta: Version, signal: AbortSignal) =>
+  api<{ items: GalaxyCluster[] }>(`/api/galaxy/clusters${buildQuery(version(meta))}`, { signal })
+
+export const searchGalaxy = (meta: Version, q: string, cluster: string, kind: PointKind | '') =>
+  api<{ items: GalaxyPoint[] }>(`/api/galaxy/search${buildQuery({ ...version(meta), q, cluster, kind })}`)
 
 export const fetchPoint = (meta: Version, point_index: number) =>
   api<GalaxyPoint>(`/api/galaxy/point${buildQuery({ ...version(meta), point_index })}`)
