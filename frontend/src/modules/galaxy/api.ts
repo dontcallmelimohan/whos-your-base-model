@@ -1,13 +1,14 @@
 import { api, buildQuery } from '@/shared/api'
+import { relationLabels } from '@/shared/relationLabels'
 
 export const POINT_STYLES = [
-  { kind: 'finetune', label: '微调', color: '#5aa9ff' },
-  { kind: 'adapter', label: '适配器', color: '#ffa34d' },
-  { kind: 'quantized', label: '量化', color: '#6ee7a0' },
-  { kind: 'merge', label: '合并', color: '#ff709d' },
-  { kind: 'unknown', label: '未知', color: '#bbbcd1' },
-  { kind: 'root', label: '根模型', color: '#ffd166' },
-  { kind: 'ghost', label: '属性未收录', color: '#8b8b9b' },
+  { kind: 'finetune', label: relationLabels.finetune, color: { light: '#195da6', dark: '#5aa9ff' } },
+  { kind: 'adapter', label: relationLabels.adapter, color: { light: '#af4e14', dark: '#ffa34d' } },
+  { kind: 'quantized', label: relationLabels.quantized, color: { light: '#147252', dark: '#6ee7a0' } },
+  { kind: 'merge', label: relationLabels.merge, color: { light: '#b2295e', dark: '#ff709d' } },
+  { kind: 'unknown', label: relationLabels.unknown, color: { light: '#59678a', dark: '#bbbcd1' } },
+  { kind: 'root', label: 'Root', color: { light: '#936400', dark: '#ffd166' } },
+  { kind: 'ghost', label: 'ID only', color: { light: '#565f70', dark: '#8b8b9b' } },
 ] as const
 
 export type PointKind = (typeof POINT_STYLES)[number]['kind']
@@ -41,12 +42,18 @@ export interface GalaxyPoint {
 type Version = Pick<GalaxyMeta, 'snapshot_id' | 'generation'>
 const version = ({ snapshot_id, generation }: Version) => ({ snapshot_id, generation })
 
+export function clusterLabel(name: string): string {
+  if (name === '未归类') return 'Unclassified'
+  if (name === '环与未归根分支') return 'Cycles and unrooted branches'
+  return name
+}
+
 export const fetchGalaxy = (snapshot_id: string, signal: AbortSignal) =>
   api<GalaxyMeta>(`/api/galaxy${buildQuery({ snapshot_id })}`, { signal })
 
 export async function fetchPositions(meta: Version, signal: AbortSignal) {
   const response = await fetch(`/api/galaxy/points${buildQuery(version(meta))}`, { signal })
-  if (!response.ok) throw new Error('点云坐标读取失败，请重新加载。')
+  if (!response.ok) throw new Error('Could not load layout coordinates. Reload to try again.')
   return response.arrayBuffer()
 }
 
@@ -56,5 +63,7 @@ export const fetchClusters = (meta: Version, signal: AbortSignal) =>
 export const searchGalaxy = (meta: Version, q: string, cluster: string, kind: PointKind | '') =>
   api<{ items: GalaxyPoint[] }>(`/api/galaxy/search${buildQuery({ ...version(meta), q, cluster, kind })}`)
 
-export const fetchPoint = (meta: Version, point_index: number) =>
-  api<GalaxyPoint>(`/api/galaxy/point${buildQuery({ ...version(meta), point_index })}`)
+export const fetchPoint = (meta: Version, target: number | string, signal?: AbortSignal) => {
+  const point = typeof target === 'number' ? { point_index: target } : { model_id: target }
+  return api<GalaxyPoint>(`/api/galaxy/point${buildQuery({ ...version(meta), ...point })}`, { signal })
+}

@@ -1,10 +1,7 @@
 import { api, buildQuery } from '@/shared/api'
 import type {
   DatasetUsage,
-  Health,
-  ImportRecord,
   ItemList,
-  Snapshot,
   SnapshotStats,
 } from '@/shared/types'
 
@@ -18,15 +15,8 @@ export interface ImportResult {
   created_at: string
 }
 
-export const fetchHealth = () => api<Health>('/api/health')
-
-export const fetchSnapshots = () => api<ItemList<Snapshot>>('/api/snapshots')
-
 export const fetchStats = (snapshotId: string) =>
   api<SnapshotStats>(`/api/snapshots/${encodeURIComponent(snapshotId)}/stats`)
-
-export const fetchImports = (limit = 10) =>
-  api<ItemList<ImportRecord>>(`/api/imports${buildQuery({ limit })}`)
 
 export const fetchDatasets = (snapshotId: string, limit = 10) =>
   api<ItemList<DatasetUsage>>(`/api/datasets${buildQuery({ snapshot_id: snapshotId, limit })}`)

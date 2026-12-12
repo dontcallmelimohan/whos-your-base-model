@@ -37,7 +37,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 
   if (!response.ok) {
     let code = 'http_error'
-    let message = `请求失败（${response.status}）`
+    let message = `Request failed (${response.status})`
     let detail: unknown
     try {
       const body = await response.json()
@@ -54,6 +54,6 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export function errorText(error: unknown): string {
-  if (error instanceof ApiError) return `${error.message}（${error.code}）`
+  if (error instanceof ApiError) return `${error.message}`
   return error instanceof Error ? error.message : String(error)
 }

@@ -18,6 +18,9 @@ def test_repeat_and_csv_trace_to_same_run(verify_client, materials):
     assert second["created_candidates"] == second["created_evidence"] == 0
     r = second["relations"][0]
     assert r["graph_status"] == "confirmed" and r["verdict"] == "support"
+    verification_url = f"/api/relations/{r['relation_id']}/verification"
+    assert verify_client.get(verification_url, params={"snapshot_id": "s"}).json() == second
+    assert verify_client.get(verification_url, params={"snapshot_id": "other"}).status_code == 404
     for view, n in (("declared", 0), ("completed", 1)):
         g = verify_client.get("/api/graph", params={"snapshot_id":"s", "model_id":"org/child","view":view}).json()
         assert g["edge_count"] == n

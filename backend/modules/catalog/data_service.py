@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import sqlite3
 
-from shared.contracts import DatasetUsage, ImportRecord, RelationType, SnapshotStats, TypeBucket
+from shared import graph_read
+from shared.contracts import DatasetUsage, ImportRecord, SnapshotStats
 
 
 def recent_imports(conn: sqlite3.Connection, limit: int = 20) -> list[ImportRecord]:
@@ -31,30 +32,10 @@ def _count(conn: sqlite3.Connection, sql: str, params: tuple) -> int:
 
 
 def snapshot_stats(conn: sqlite3.Connection, snapshot_id: str) -> SnapshotStats:
-    rows = conn.execute(
-        """SELECT relation_type, count(*) AS c FROM relations
-           WHERE snapshot_id = ? AND is_baseline = 1
-           GROUP BY relation_type ORDER BY c DESC""",
-        (snapshot_id,),
-    ).fetchall()
-    distribution = []
-    for row in rows:
-        try:
-            rtype = RelationType(row["relation_type"])
-        except ValueError:
-            rtype = RelationType.UNKNOWN
-        distribution.append(TypeBucket(type=rtype, count=int(row["c"])))
-
     return SnapshotStats(
         snapshot_id=snapshot_id,
-        model_count=_count(
-            conn, "SELECT count(*) AS c FROM models WHERE snapshot_id = ?", (snapshot_id,)
-        ),
-        relation_count=_count(
-            conn,
-            "SELECT count(*) AS c FROM relations WHERE snapshot_id = ? AND is_baseline = 1",
-            (snapshot_id,),
-        ),
+        model_count=graph_read.count_models(conn, snapshot_id),
+        relation_count=graph_read.count_relations(conn, snapshot_id),
         candidate_count=_count(
             conn,
             "SELECT count(*) AS c FROM relations WHERE snapshot_id = ? AND origin = 'candidate'",
@@ -76,7 +57,7 @@ def snapshot_stats(conn: sqlite3.Connection, snapshot_id: str) -> SnapshotStats:
             "SELECT count(*) AS c FROM model_datasets WHERE snapshot_id = ?",
             (snapshot_id,),
         ),
-        type_distribution=distribution,
+        type_distribution=graph_read.relation_type_distribution(conn, snapshot_id),
     )
 
 

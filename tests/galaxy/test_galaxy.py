@@ -41,7 +41,9 @@ def galaxy_client(tmp_path, monkeypatch):
 
 def test_snapshot_layout_is_searchable_and_keeps_one_point_per_model(galaxy_client):
     assert galaxy_client.get("/api/galaxy", params={"snapshot_id": "graph"}).status_code == 409
+    assert galaxy_client.get("/api/galaxy/availability").json() == {"snapshot_ids": []}
     generated = build("graph")
+    assert galaxy_client.get("/api/galaxy/availability").json() == {"snapshot_ids": ["graph"]}
     meta = galaxy_client.get("/api/galaxy", params={"snapshot_id": "graph"}).json()
     assert meta == generated
     assert meta["n"] == meta["connected_total"] == 5

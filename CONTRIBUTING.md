@@ -12,7 +12,7 @@
 |---|---|---|---|
 | 1 目录、数据与分析 | `backend/modules/catalog/`、`backend/modules/analysis/` | `src/modules/catalog/`、`src/modules/data/`、`src/modules/analysis/` | `tests/catalog/`、`tests/analysis/` |
 | 2 谱系与可视化 | `backend/modules/lineage/`、`backend/shared/graph_read.py` | `src/modules/lineage/` | `tests/lineage/` |
-| 3 检索与提取 | `backend/modules/evidence/retrieval/` | `src/modules/evidence/fields.ts`（证据字段与样例响应） | `tests/evidence/retrieval/` |
+| 3 检索与提取 | `backend/modules/evidence/retrieval/` | `src/shared/evidenceFields.ts`（证据字段与样例响应） | `tests/evidence/retrieval/` |
 | 4 核验与补全 | `backend/modules/evidence/verification/`、证据相关迁移 | `src/modules/evidence/`（页面与接口调用） | `tests/evidence/verification/` |
 
 `backend/modules/galaxy/` 与 `frontend/src/modules/galaxy/` 是 Galaxy 扩展。点云生成从 `shared/graph_read.py` 读取声明关系。

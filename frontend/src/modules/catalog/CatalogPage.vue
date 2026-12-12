@@ -1,61 +1,66 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 
+import { fetchAnalysis } from '@/shared/analysis'
 import { errorText } from '@/shared/api'
-import type { ModelSummary, Snapshot } from '@/shared/types'
+import { formatNumber } from '@/shared/format'
+import { fetchBoard, fetchModels, type BoardMetric, type BoardRow, type ModelSort } from '@/shared/models'
+import { relationLabel } from '@/shared/relationLabels'
+import { useActiveSnapshotId } from '@/shared/snapshots'
+import type { ModelSummary } from '@/shared/types'
 
-import { fetchBoard, fetchModel, fetchModels, fetchSnapshots, type BoardMetric, type BoardRow, type CatalogDetail, type CatalogMetric } from './api'
-
-import SnapshotTrends from './SnapshotTrends.vue'
+import { fetchModel, type CatalogDetail } from './api'
 
 // Ranking presets, sortable columns and relative score bars adapted from
 // model-family-tree/site/app.js, Copyright (c) 2026 Hesham Haroon, MIT.
-type View = 'board' | 'catalog' | 'trends'
+type View = 'board' | 'catalog'
+const props = withDefaults(defineProps<{ mode?: View }>(), { mode: 'catalog' })
+const view = computed(() => props.mode)
 const columns: { key: Exclude<BoardMetric, 'model_id'>; label: string }[] = [
-  { key: 'total', label: '全部后代' }, { key: 'direct', label: '直接下游' },
-  { key: 'recent', label: '近 90 天' }, { key: 'finetune', label: '微调' },
-  { key: 'adapter', label: '适配器' }, { key: 'quantized', label: '量化' },
-  { key: 'merge', label: '合并' },
+  { key: 'total', label: 'Reachable descendants' }, { key: 'direct', label: 'Direct descendants' },
+  { key: 'recent', label: 'Last 90 days' }, { key: 'finetune', label: 'Fine-tuning' },
+  { key: 'adapter', label: 'Adapters' }, { key: 'quantized', label: 'Quantization' },
+  { key: 'merge', label: 'Merges' },
 ]
-const presets = [{ key: 'total', label: '全部时间' }, { key: 'recent', label: '近 90 天' },
-  { key: 'finetune', label: '按微调' }] as const
-const boardSortOptions = [
-  { key: 'model_id', label: '模型名称' },
+const presets = [{ key: 'total', label: 'Reachable' }, { key: 'direct', label: 'Direct' },
+  { key: 'recent', label: 'Last 90 days' },
+  { key: 'finetune', label: 'By fine-tuning' }] as const
+const boardSortOptions: { key: BoardMetric; label: string }[] = [
+  { key: 'model_id', label: 'Model ID' },
   ...columns,
 ]
-const catalogSortOptions: { key: CatalogMetric; label: string }[] = [
-  { key: 'downloads', label: '下载量' }, { key: 'downloads_all', label: '累计下载' },
-  { key: 'likes', label: '点赞数' }, { key: 'created', label: '创建时间' },
-  { key: 'model_id', label: '模型名称' },
+const catalogSortOptions: { key: ModelSort; label: string }[] = [
+  { key: 'downloads', label: 'Downloads' }, { key: 'downloads_all', label: 'Lifetime downloads' },
+  { key: 'likes', label: 'Likes' }, { key: 'created', label: 'Created' },
+  { key: 'model_id', label: 'Model ID' },
 ]
 const route = useRoute()
-const view = ref<View>(route.query.view === 'trends' ? 'trends' : route.query.view === 'catalog' ? 'catalog' : 'board')
-const catalogMetric = ref<CatalogMetric>('downloads')
+const pageRoute = props.mode === 'board' ? 'rankings' : 'catalog'
+const catalogMetric = ref<ModelSort>('downloads')
 const catalogAscending = ref(false)
-const metric = ref<BoardMetric>('total')
+const requestedSort = boardSortOptions.find(({ key }) => key === route.query.sort)?.key
+const metric = ref<BoardMetric>(requestedSort ?? 'total')
 const ascending = ref(false)
 const showGhost = ref(true)
 const board = ref<BoardRow[]>([])
 const families = ref<string[]>([])
-const modeLabel = computed(() => view.value === 'board' ? '有下游的模型' : '模型')
+const modeLabel = computed(() => view.value === 'board' ? 'models with descendants' : 'models')
 const activeColumn = computed(() => columns.find((column) => column.key === metric.value)?.key)
 const maxScore = computed(() => {
   const key = activeColumn.value
   return key ? Math.max(1, ...board.value.map((row) => row[key])) : 1
 })
 
-const router = useRouter()
-
 const query = ref('')
 const family = ref('')
 const page = ref(1)
-const pageSize = 25
+const pageSize = ref(25)
 
 const items = ref<ModelSummary[]>([])
 const total = ref(0)
-const snapshots = ref<Snapshot[]>([])
-const snapshotId = ref('')
+const snapshotId = useActiveSnapshotId()
+const pairCount = ref<number>()
 const detail = ref<CatalogDetail | null>(null)
 let searchRequest = 0
 let detailRequest = 0
@@ -63,13 +68,13 @@ let detailRequest = 0
 const loading = ref(false)
 const error = ref('')
 
-const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
 
 const rangeText = computed(() => {
   if (!total.value) return '0'
-  const from = (page.value - 1) * pageSize + 1
-  const to = Math.min(page.value * pageSize, total.value)
-  return `${from}–${to} / ${total.value.toLocaleString()}`
+  const from = (page.value - 1) * pageSize.value + 1
+  const to = Math.min(page.value * pageSize.value, total.value)
+  return `${formatNumber(from)}–${formatNumber(to)} / ${formatNumber(total.value)}`
 })
 
 let timer: number | undefined
@@ -83,18 +88,10 @@ watch(query, () => {
 
 onBeforeUnmount(() => window.clearTimeout(timer))
 
-watch([view, family, showGhost, metric, ascending, catalogMetric, catalogAscending], () => {
+watch([family, showGhost, metric, ascending, catalogMetric, catalogAscending, pageSize], () => {
   page.value = 1
   load()
 })
-
-function selectView(next: View) {
-  if (view.value === next) return
-  family.value = ''
-  closeDetail()
-  view.value = next
-  void router.replace({ query: { ...route.query, view: next === 'board' ? undefined : next } })
-}
 
 function selectSort(key: BoardMetric, toggle = false) {
   if (toggle && metric.value === key) ascending.value = !ascending.value
@@ -117,13 +114,25 @@ function changeSnapshot() {
   else load()
 }
 
+watch(() => route.query.snapshot, () => {
+  if (route.name === pageRoute) changeSnapshot()
+})
+
+watch([snapshotId, metric], async ([snapshot, sort], _, onCleanup) => {
+  pairCount.value = undefined
+  if (view.value !== 'board' || sort !== 'direct' || !snapshot) return
+  let active = true
+  onCleanup(() => { active = false })
+  try {
+    const analysis = await fetchAnalysis(snapshot)
+    if (active) pairCount.value = analysis.metrics.unique_pair_count
+  } catch {
+    // Rankings remain available when the analysis endpoint cannot supply the denominator.
+  }
+}, { immediate: true })
+
 async function load() {
   const request = ++searchRequest
-  if (view.value === 'trends') {
-    loading.value = false
-    error.value = ''
-    return
-  }
   loading.value = true
   error.value = ''
   try {
@@ -132,7 +141,7 @@ async function load() {
       q: query.value.trim() || undefined,
       family: family.value || undefined,
       page: page.value,
-      page_size: pageSize,
+      page_size: pageSize.value,
       include_ghost: showGhost.value,
     }
     if (view.value === 'board') {
@@ -178,148 +187,131 @@ function gotoPage(next: number) {
   load()
 }
 
-function openInLineage(modelId: string) {
-  router.push({ path: '/lineage', query: { model: modelId } })
-}
-
-function fmt(value: number | null | undefined): string {
-  return value == null ? '—' : Number(value).toLocaleString('en-US')
-}
-
-onMounted(async () => {
-  try {
-    snapshots.value = (await fetchSnapshots()).items
-    snapshotId.value = snapshots.value[0]?.id ?? ''
-  } catch {
-    /* 快照取不到不影响主流程 */
-  }
-  await load()
-})
+onMounted(load)
 </script>
 
 <template>
   <section class="catalog-workspace" @keydown.esc="closeDetail">
-    <header class="registry-header">
+    <header class="page-head registry-header">
       <div>
-        <h1>模型目录</h1>
-        <p>查询 Hugging Face 模型及其已声明的衍生关系。</p>
+        <h1>{{ view === 'board' ? 'Lineage Rankings' : 'Model Catalog' }}</h1>
       </div>
-      <label class="snapshot-control" v-if="snapshots.length">
-        <span>数据快照</span>
-        <select v-model="snapshotId" aria-label="目录快照" @change="changeSnapshot">
-          <option v-for="item in snapshots" :key="item.id" :value="item.id">
-            {{ item.snapshot_date }} · {{ item.id }}
-          </option>
-        </select>
-      </label>
     </header>
 
-    <div v-if="view !== 'trends'" class="catalog-search registry-search">
-      <span class="search-icon" aria-hidden="true">⌕</span>
-      <input v-model="query" type="search" aria-label="搜索模型"
-        placeholder="搜索模型或组织，例如 Qwen/Qwen2.5" spellcheck="false" />
+    <div class="registry-search-row">
+      <div class="catalog-search registry-search">
+        <span class="search-icon" aria-hidden="true">⌕</span>
+        <input v-model="query" type="search" aria-label="Search models"
+          placeholder="Model ID or organization" spellcheck="false" />
+      </div>
+      <RouterLink v-if="view === 'catalog' && snapshotId === 'demo-2026-11'" class="chip example-link"
+        :to="{ name: 'lineage', query: { snapshot: 'demo-2026-11', model: 'unsloth/Llama-3.2-1B-Instruct' } }">
+        Open example
+      </RouterLink>
     </div>
 
-    <nav class="registry-tabs" aria-label="目录视图">
-      <button type="button" :aria-pressed="view === 'board'" @click="selectView('board')">衍生排行</button>
-      <button type="button" :aria-pressed="view === 'catalog'" @click="selectView('catalog')">全部模型</button>
-      <button type="button" :aria-pressed="view === 'trends'" @click="selectView('trends')">快照趋势</button>
-    </nav>
-
-    <SnapshotTrends v-if="view === 'trends'" :snapshot-id="snapshotId" />
-    <template v-else>
     <div class="registry-toolbar">
-      <div v-if="view === 'board'" class="board-presets" aria-label="排行方式">
+      <div v-if="view === 'board'" class="board-presets" aria-label="Ranking presets">
         <button v-for="preset in presets" :key="preset.key" type="button"
           :aria-pressed="metric === preset.key && !ascending" @click="selectSort(preset.key)">
           {{ preset.label }}
         </button>
       </div>
       <label v-if="view === 'board'" class="family-control">
-        <span>家族</span>
-        <select v-model="family" aria-label="筛选家族">
-          <option value="">全部家族</option>
+        <span>Family</span>
+        <select v-model="family" aria-label="Filter by family">
+          <option value="">All families</option>
           <option v-for="item in families" :key="item" :value="item">{{ item }}</option>
         </select>
       </label>
-      <button v-else-if="family" type="button" class="ghost" @click="family = ''">清除家族 {{ family }}</button>
+      <button v-else-if="family" type="button" class="ghost" @click="family = ''">Clear family {{ family }}</button>
       <label class="family-control">
-        <span>排序</span>
-        <select v-if="view === 'board'" :value="metric" aria-label="排序字段"
+        <span>Sort</span>
+        <select v-if="view === 'board'" :value="metric" aria-label="Sort by"
           @change="selectSort(($event.target as HTMLSelectElement).value as BoardMetric)">
           <option v-for="option in boardSortOptions" :key="option.key" :value="option.key">{{ option.label }}</option>
         </select>
-        <select v-else v-model="catalogMetric" aria-label="排序字段">
+        <select v-else v-model="catalogMetric" aria-label="Sort by">
           <option v-for="option in catalogSortOptions" :key="option.key" :value="option.key">{{ option.label }}</option>
         </select>
       </label>
-      <button v-if="view === 'board'" type="button" class="ghost" aria-label="切换排序方向"
-        @click="ascending = !ascending">{{ ascending ? '↑ 升序' : '↓ 降序' }}</button>
-      <button v-else type="button" class="ghost" aria-label="切换排序方向"
-        @click="catalogAscending = !catalogAscending">{{ catalogAscending ? '↑ 升序' : '↓ 降序' }}</button>
-      <label class="ghost-control"><input v-model="showGhost" type="checkbox" /> 包含占位上游</label>
-      <span class="result-count" role="status">{{ loading ? '查询中…' : fmt(total) + ' 个' + modeLabel }}</span>
+      <button v-if="view === 'board'" type="button" class="ghost" aria-label="Reverse sort order"
+        @click="ascending = !ascending">{{ ascending ? '↑ Ascending' : '↓ Descending' }}</button>
+      <button v-else type="button" class="ghost" aria-label="Reverse sort order"
+        @click="catalogAscending = !catalogAscending">{{ catalogAscending ? '↑ Ascending' : '↓ Descending' }}</button>
+      <label v-if="view === 'board'" class="family-control">
+        Rows per page
+        <select v-model.number="pageSize">
+          <option v-for="size in [10, 20, 25]" :key="size" :value="size">{{ size }}</option>
+        </select>
+      </label>
+      <label class="ghost-control"><input v-model="showGhost" type="checkbox" /> Include ID-only models</label>
+      <span class="result-count" role="status">{{ loading ? 'Searching…' : formatNumber(total) + ' ' + modeLabel }}</span>
     </div>
 
     <div v-if="error" class="alert alert-error" role="alert">{{ error }}</div>
-    <div class="registry-table" tabindex="0" role="region" aria-label="模型查询结果">
+    <div class="registry-table" tabindex="0" role="region" aria-label="Model results">
       <table v-if="view === 'board'" class="board-table">
         <thead>
           <tr>
             <th scope="col" class="index-cell">#</th>
             <th scope="col" :aria-sort="sortState('model_id')">
-              <button type="button" @click="selectSort('model_id', true)">模型 <span v-if="metric === 'model_id'">{{ ascending ? '↑' : '↓' }}</span></button>
+              <button type="button" @click="selectSort('model_id', true)">Model <span v-if="metric === 'model_id'">{{ ascending ? '↑' : '↓' }}</span></button>
             </th>
-            <th scope="col">家族</th>
+            <th scope="col">Family</th>
             <th v-for="column in columns" :key="column.key" scope="col" class="num"
               :aria-sort="sortState(column.key)">
               <button type="button" @click="selectSort(column.key, true)">
                 {{ column.label }} <span v-if="metric === column.key">{{ ascending ? '↑' : '↓' }}</span>
               </button>
             </th>
+            <th v-if="metric === 'direct'" scope="col" class="num" title="Share of all unique parent–child pairs in the snapshot">Share</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-if="loading || !board.length"><td colspan="10" class="table-empty">
-            {{ loading ? '正在读取快照…' : '当前条件下没有匹配的模型。' }}
+          <tr v-if="loading || !board.length"><td :colspan="metric === 'direct' ? 11 : 10" class="table-empty">
+            {{ loading ? 'Loading models…' : 'No matching models.' }}
           </td></tr>
           <tr v-for="(row, index) in loading ? [] : board" :key="row.model_id">
             <td class="index-cell">{{ (page - 1) * pageSize + index + 1 }}</td>
             <td>
               <button type="button" class="registry-link" @click="openDetail(row.model_id)">{{ row.model_id }}</button>
-              <span v-if="row.ghost" class="ghost-mark" title="快照内只有上游 ID">†</span>
+              <span v-if="row.ghost" class="ghost-mark" title="Model metadata absent from this snapshot">†</span>
+              <RouterLink class="out-link" :to="{ name: 'lineage', query: { model: row.model_id, snapshot: snapshotId } }"
+                :aria-label="'View lineage for ' + row.model_id" title="View lineage">Lineage</RouterLink>
               <a class="out-link" :href="hubModelUrl(row.model_id)" target="_blank" rel="noopener noreferrer"
-                :aria-label="'在 Hugging Face 打开 ' + row.model_id">↗</a>
+                :aria-label="'Open on Hugging Face: ' + row.model_id">↗</a>
             </td>
             <td><button v-if="row.family" type="button" class="family-link" @click="family = row.family">{{ row.family }}</button><span v-else>—</span></td>
             <td v-for="column in columns" :key="column.key" class="num" :class="{ 'score-cell': activeColumn === column.key }">
               <span v-if="activeColumn === column.key" class="score-bar" aria-hidden="true"
                 :style="{ width: row[column.key] / maxScore * 100 + '%' }"></span>
-              <span>{{ fmt(row[column.key]) }}</span>
+              <span>{{ formatNumber(row[column.key]) }}</span>
             </td>
+            <td v-if="metric === 'direct'" class="num">{{ pairCount ? (100 * row.direct / pairCount).toFixed(1) + '%' : '—' }}</td>
           </tr>
         </tbody>
       </table>
 
       <table v-else class="catalog-table">
         <thead><tr>
-          <th scope="col" class="index-cell">#</th><th scope="col">模型</th><th scope="col">家族</th>
-          <th scope="col">任务</th><th scope="col" class="num">下载量</th><th scope="col" class="num">累计下载</th>
-          <th scope="col" class="num">点赞</th><th scope="col">创建日期</th>
+          <th scope="col" class="index-cell">#</th><th scope="col">Model</th><th scope="col">Family</th>
+          <th scope="col">Task</th><th scope="col" class="num">Downloads</th><th scope="col" class="num">Lifetime downloads</th>
+          <th scope="col" class="num">Likes</th><th scope="col">Created</th>
         </tr></thead>
         <tbody>
           <tr v-if="loading || !items.length"><td colspan="8" class="table-empty">
-            {{ loading ? '正在读取快照…' : '当前条件下没有匹配的模型。' }}
+            {{ loading ? 'Loading models…' : 'No matching models.' }}
           </td></tr>
           <tr v-for="(row, index) in loading ? [] : items" :key="row.model_id">
             <td class="index-cell">{{ (page - 1) * pageSize + index + 1 }}</td>
             <td><button type="button" class="registry-link" @click="openDetail(row.model_id)">{{ row.model_id }}</button>
-              <span v-if="row.ghost" class="ghost-mark" title="快照内只有上游 ID">†</span></td>
+              <span v-if="row.ghost" class="ghost-mark" title="Model metadata absent from this snapshot">†</span></td>
             <td><button v-if="row.family" type="button" class="family-link" @click="family = row.family">{{ row.family }}</button><span v-else>—</span></td>
             <td>{{ row.pipeline ?? '—' }}</td>
-            <td class="num">{{ fmt(row.downloads) }}</td>
-            <td class="num">{{ fmt(row.downloads_all) }}</td>
-            <td class="num">{{ fmt(row.likes) }}</td>
+            <td class="num">{{ formatNumber(row.downloads) }}</td>
+            <td class="num">{{ formatNumber(row.downloads_all) }}</td>
+            <td class="num">{{ formatNumber(row.likes) }}</td>
             <td>{{ row.created?.slice(0, 10) ?? '—' }}</td>
           </tr>
         </tbody>
@@ -329,23 +321,20 @@ onMounted(async () => {
     <footer class="registry-footer">
       <div>
         <span>{{ rangeText }}</span>
-        <p v-if="view === 'board'">后代跨层去重。近 90 天按快照日期计算。微调、适配器、量化和合并按直接关系计数。</p>
+        <p v-if="view === 'board'">Descendants are deduplicated by model ID. The 90-day window ends on the snapshot date. Relation types count direct edges.</p>
       </div>
       <div class="registry-pagination">
-        <button type="button" class="ghost" :disabled="page <= 1 || loading" @click="gotoPage(page - 1)">上一页</button>
-        <span>{{ page }} / {{ fmt(totalPages) }}</span>
-        <button type="button" class="ghost" :disabled="page >= totalPages || loading" @click="gotoPage(page + 1)">下一页</button>
+        <button type="button" class="ghost" :disabled="page <= 1 || loading" @click="gotoPage(page - 1)">Previous</button>
+        <span>{{ page }} / {{ formatNumber(totalPages) }}</span>
+        <button type="button" class="ghost" :disabled="page >= totalPages || loading" @click="gotoPage(page + 1)">Next</button>
       </div>
     </footer>
-
-    </template>
 
     <!-- 详情 -->
     <div v-if="detail" class="drawer">
       <header class="drawer-head">
-        <span class="badge badge-accent">模型</span>
-        <strong>详情</strong>
-        <button class="panel-close" aria-label="关闭详情" @click="closeDetail">✕</button>
+        <strong>Model details</strong>
+        <button class="panel-close" aria-label="Close model details" @click="closeDetail">✕</button>
       </header>
 
       <section class="drawer-section">
@@ -354,52 +343,60 @@ onMounted(async () => {
           <dd><a :href="hubModelUrl(detail.model_id)" target="_blank" rel="noopener noreferrer">
             <code class="break">{{ detail.model_id }}</code>
           </a></dd>
-          <dt>作者</dt>
+          <dt>Author</dt>
           <dd>{{ detail.author ?? '—' }}</dd>
-          <dt>家族</dt>
+          <dt>Family</dt>
           <dd>{{ detail.family ?? '—' }}</dd>
-          <dt>任务</dt>
+          <dt>Task</dt>
           <dd>{{ detail.pipeline ?? '—' }}</dd>
-          <dt>库</dt>
+          <dt>Library</dt>
           <dd>{{ detail.library ?? '—' }}</dd>
-          <dt>下载量</dt>
-          <dd class="num-inline">{{ fmt(detail.downloads) }}</dd>
-          <dt>创建</dt>
+          <dt>Downloads</dt>
+          <dd class="num-inline">{{ formatNumber(detail.downloads) }}</dd>
+          <dt>Created</dt>
           <dd>{{ (detail.created ?? '—').slice(0, 10) }}</dd>
         </dl>
+        <div class="model-actions row">
+          <RouterLink class="chip" :to="{ name: 'lineage', query: { model: detail.model_id, snapshot: detail.snapshot_id } }">
+            View lineage
+          </RouterLink>
+          <RouterLink class="chip" :to="{ name: 'galaxy', query: { model: detail.model_id, snapshot: detail.snapshot_id } }">
+            Locate on Map
+          </RouterLink>
+        </div>
       </section>
 
       <section class="drawer-section">
-        <h3>声明的直接上游 · {{ detail.declared_parents.length }}</h3>
-        <p v-if="!detail.declared_parents.length" class="faint small">当前快照没有收录上游声明。</p>
+        <h3>Declared parents · {{ detail.declared_parents.length }}</h3>
+        <p v-if="!detail.declared_parents.length" class="faint small">No parent declarations in this snapshot.</p>
         <ul v-else class="rel-list">
           <li v-for="parent in detail.declared_parents" :key="parent.model_id + ':' + parent.relation_type">
             <button class="ghost" @click="openDetail(parent.model_id)">{{ parent.model_id }}</button>
-            <span class="badge">{{ parent.relation_type }}</span>
+            <span class="badge">{{ relationLabel(parent.relation_type) }}</span>
             <small>{{ parent.source_field }}</small>
           </li>
         </ul>
       </section>
 
       <section class="drawer-section">
-        <h3>许可证声明</h3>
-        <p v-if="!detail.license_declaration" class="faint small">当前快照没有收录许可证声明。</p>
+        <h3>License declaration</h3>
+        <p v-if="!detail.license_declaration" class="faint small">No license declaration in this snapshot.</p>
         <dl v-else class="kv">
-          <dt>许可证</dt>
+          <dt>License</dt>
           <dd>{{ detail.license_declaration.license ?? '—' }}</dd>
-          <dt v-if="detail.license_declaration.license_name">名称</dt>
+          <dt v-if="detail.license_declaration.license_name">Name</dt>
           <dd v-if="detail.license_declaration.license_name">{{ detail.license_declaration.license_name }}</dd>
-          <dt v-if="detail.license_declaration.license_link">声明链接</dt>
+          <dt v-if="detail.license_declaration.license_link">License URL</dt>
           <dd v-if="detail.license_declaration.license_link" class="break">{{ detail.license_declaration.license_link }}</dd>
-          <dt>来源</dt>
+          <dt>Source</dt>
           <dd>{{ detail.license_declaration.source_field }}</dd>
         </dl>
       </section>
 
       <section class="drawer-section">
-        <h3>关联数据集 · {{ detail.datasets.length }}</h3>
+        <h3>Linked datasets · {{ detail.datasets.length }}</h3>
         <p v-if="!detail.datasets.length" class="faint small" style="margin: 0">
-          当前快照没有收录模型卡中的数据集声明。
+          No dataset declarations in this snapshot.
         </p>
         <ul v-else class="rel-list">
           <li v-for="link in detail.datasets" :key="link.dataset_id">
@@ -407,14 +404,8 @@ onMounted(async () => {
             <span class="badge">{{ link.source_field ?? 'datasets' }}</span>
           </li>
         </ul>
-        <p class="faint small" style="margin: 10px 0 0">
-          只展示记录中的关联，不推断训练用途。
-        </p>
       </section>
 
-      <div class="drawer-actions">
-        <button v-if="snapshotId === snapshots[0]?.id" @click="openInLineage(detail.model_id)">在供应链小图中打开</button>
-      </div>
     </div>
   </section>
 </template>
@@ -424,35 +415,16 @@ onMounted(async () => {
   --registry-accent: var(--accent-ink);
   --registry-tint: color-mix(in srgb, var(--accent) 9%, var(--card));
 }
-.registry-header {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 1rem 0 1.15rem;
-}
-.registry-header h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); letter-spacing: -.045em; line-height: 1.12; }
-.registry-header p { margin: .55rem 0 0; color: var(--muted); }
-.snapshot-control { display: grid; gap: .35rem; max-width: min(100%, 360px); }
-.snapshot-control span { font-size: .75rem; font-weight: 650; color: var(--muted); }
-.snapshot-control select { width: 100%; min-width: 0; font-family: var(--mono); font-size: .78rem; }
-.registry-search { margin-bottom: 1rem; }
+.registry-header { align-items: end; }
+.model-actions { margin-top: 1rem; }
+.registry-search-row { display: flex; align-items: center; gap: .9rem; margin-bottom: 1.2rem; }
+.registry-search { flex: 1; min-width: 0; }
+.example-link { flex: none; white-space: nowrap; }
 .registry-search input {
   min-height: 50px;
   border-radius: 8px;
   box-shadow: inset 0 1px 1px #00000008;
 }
-.registry-tabs {
-  display: flex;
-  gap: 1.2rem;
-  border-bottom: 1px solid var(--line);
-  margin-bottom: .85rem;
-}
-.registry-tabs button {
-  color: var(--muted); background: transparent; border: 0; border-bottom: 2px solid transparent;
-  border-radius: 0; margin-bottom: -1px; padding: .65rem .15rem; font-weight: 650;
-}
-.registry-tabs button[aria-pressed='true'] { color: var(--registry-accent); border-bottom-color: var(--accent); }
 .registry-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem 1rem; margin-bottom: .8rem; }
 .board-presets {
   display: flex; flex-wrap: wrap; background: var(--card); border: 1px solid var(--line);
@@ -470,7 +442,7 @@ onMounted(async () => {
 .family-control select { max-width: 165px; font-size: inherit; }
 .ghost-control input { accent-color: var(--accent-ink); }
 .result-count { margin-left: auto; font-size: .8rem; color: var(--muted); }
-.registry-table { overflow: auto; border: 1px solid var(--line); border-radius: 9px; }
+.registry-table { overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
 .registry-table table { margin: 0; font-size: .84rem; }
 .board-table { min-width: 920px; }
 .catalog-table { min-width: 810px; }
@@ -499,6 +471,8 @@ onMounted(async () => {
 .registry-pagination { display: flex; align-items: center; gap: .6rem; flex-shrink: 0; }
 @media (max-width: 660px) {
   .registry-header, .registry-footer { flex-direction: column; align-items: stretch; }
+  .registry-search-row { align-items: stretch; flex-direction: column; }
+  .example-link { align-self: flex-start; }
   .registry-pagination { align-self: center; }
   .result-count { margin-left: 0; }
 }

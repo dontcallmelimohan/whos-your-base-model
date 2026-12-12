@@ -61,7 +61,7 @@ def _write_snapshot(conn, snapshot: dict) -> None:
     )
 
     if cursor.rowcount == 0:
-        raise ApiError("conflict", "该 hub-stats 快照已存在，请使用新的版本 ID", 409)
+        raise ApiError("conflict", "This hub-stats snapshot already exists. Use a new snapshot ID.", 409)
 
 
 def _upsert_models(conn, snapshot_id: str, rows: Iterable[dict]) -> None:
@@ -173,7 +173,7 @@ def _record_import(conn, result: dict) -> None:
 def import_fixtures(snapshot_id: str | None = None) -> dict:
     path = config.fixtures_dir() / "seed.json"
     if not path.exists():
-        raise not_ready(f"样例文件不存在: {path}")
+        raise not_ready(f"Fixture file not found: {path}")
 
     payload = json.loads(path.read_text(encoding="utf-8"))
     meta = dict(payload["snapshot"])
@@ -261,16 +261,16 @@ def import_hubstats(
     """导入不可变的快照。limit=0 表示全量，限量时额外保留已收录的直接上游。"""
     path = path if path is not None else config.hubstats_parquet_path()
     if not path.is_file():
-        raise not_ready(f"hub-stats 文件不存在: {path}", {"hint": "可从数据页同步，或设置 PLATFORM_HUBSTATS"})
+        raise not_ready(f"hub-stats file not found: {path}", {"hint": "Sync from the Data page or set PLATFORM_HUBSTATS."})
 
     import duckdb
 
     row_limit = config.DEFAULT_IMPORT_LIMIT if limit is None else limit
     if row_limit < 0:
-        raise invalid("limit 必须 >= 0，0 表示全量")
+        raise invalid("Limit must be nonnegative. Use 0 for all models.")
     input_hash = _file_hash(path)
     if expected_hash is not None and input_hash != expected_hash:
-        raise ApiError("hubstats_checksum_mismatch", "hub-stats 文件校验失败，请重新同步", 502)
+        raise ApiError("hubstats_checksum_mismatch", "hub-stats checksum verification failed. Sync again.", 502)
 
     source_date = snapshot_date or datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).date().isoformat()
     sid = snapshot_id or hubstats_snapshot_id(revision or input_hash, row_limit, source_date)
@@ -290,7 +290,7 @@ def import_hubstats(
 
         prepare_tables(con, path, row_limit)
         if not con.execute("SELECT 1 FROM selected_models LIMIT 1").fetchone():
-            raise not_ready("hub-stats 文件里没有可导入的模型")
+            raise not_ready("The hub-stats file contains no importable models.")
 
         conn.execute("BEGIN IMMEDIATE")
         result = _existing_hubstats(conn, sid, input_hash, scope_note)
@@ -334,7 +334,7 @@ def import_hubstats(
         conn.commit()
         return result
     except duckdb.Error as exc:
-        raise not_ready("无法读取 hub-stats 文件，请检查 Parquet 格式或可用磁盘空间") from exc
+        raise not_ready("Could not read hub-stats. Check Parquet format and available disk space.") from exc
     finally:
         con.close()
         conn.close()
@@ -347,7 +347,7 @@ def _existing_hubstats(conn, sid: str, input_hash: str, scope_note: str) -> dict
     if (row["input_hash"], row["rule_version"], row["scope_note"]) != (
         input_hash, config.HUBSTATS_RULE_VERSION, scope_note,
     ):
-        raise ApiError("conflict", "数据版本已存在且导入范围或来源不同，请使用新的版本 ID", 409)
+        raise ApiError("conflict", "This snapshot ID is already in use for a different source or scope. Use a new ID.", 409)
     return _result(conn, sid, "hubstats", input_hash)
 
 
@@ -383,7 +383,7 @@ def import_modeltree(limit: int | None = None, snapshot_id: str | None = None) -
     parents_path = base / "parents.json"
     children_path = base / "children_top.json"
     if not parents_path.exists() or not children_path.exists():
-        raise not_ready(f"缺少 model-family-tree 派生数据: {base}")
+        raise not_ready(f"model-family-tree data not found: {base}")
 
     parents = json.loads(parents_path.read_text(encoding="utf-8"))
     children = json.loads(children_path.read_text(encoding="utf-8"))["children"]
@@ -458,7 +458,7 @@ def run_import(source: str, limit: int | None = None, snapshot_id: str | None = 
         return import_modeltree(limit, snapshot_id)
     raise ApiError(
         "invalid_parameter",
-        f"未知数据源: {source}",
+        f"Unknown data source: {source}",
         400,
         {"allowed": ["fixtures", "hubstats", "modeltree"]},
     )

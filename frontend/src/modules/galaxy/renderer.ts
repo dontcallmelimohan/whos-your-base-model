@@ -1,6 +1,9 @@
 // WebGL point rendering adapted from model-family-tree/site/galaxy.js.
 // Copyright (c) 2026 Hesham Haroon, MIT. See THIRD_PARTY_NOTICES.md.
-import { POINT_STYLES, type GalaxyCluster, type GalaxyMeta, type PointKind } from './api'
+import type { Theme } from '@/shared/theme'
+
+import { mapPalette } from './palette'
+import { clusterLabel, POINT_STYLES, type GalaxyCluster, type GalaxyMeta, type PointKind } from './api'
 
 const VERTEX_SHADER = `#version 300 es
 layout(location=0) in float x;
@@ -38,7 +41,7 @@ void main() {
 
 function createProgram(gl: WebGL2RenderingContext) {
   const program = gl.createProgram()
-  if (!program) throw new Error('无法创建 Galaxy 着色程序。')
+  if (!program) throw new Error('Could not create the map shader.')
   for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX_SHADER], [gl.FRAGMENT_SHADER, FRAGMENT_SHADER]] as const) {
     const shader = gl.createShader(type)
     if (!shader) continue
@@ -50,20 +53,27 @@ function createProgram(gl: WebGL2RenderingContext) {
   gl.linkProgram(program)
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
     gl.deleteProgram(program)
-    throw new Error('无法初始化 Galaxy 着色程序。')
+    throw new Error('Could not initialize the map shader.')
   }
   return program
 }
 
-export function createRenderer(canvas: HTMLCanvasElement, overlay: HTMLCanvasElement, meta: GalaxyMeta, data: ArrayBuffer) {
-  if (data.byteLength !== meta.n * 10) throw new Error('Galaxy 点云数据长度不匹配。')
+function rgb(hex: string): [number, number, number] {
+  const value = Number.parseInt(hex.slice(1), 16)
+  return [(value >> 16) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255]
+}
+
+export function createRenderer(
+  canvas: HTMLCanvasElement, overlay: HTMLCanvasElement, meta: GalaxyMeta, data: ArrayBuffer, initialTheme: Theme,
+) {
+  if (data.byteLength !== meta.n * 10) throw new Error('The layout coordinates do not match the model count.')
   const x = new Float32Array(data, 0, meta.n)
   const y = new Float32Array(data, 4 * meta.n, meta.n)
   const kinds = new Uint8Array(data, 8 * meta.n, meta.n)
   const sizes = new Uint8Array(data, 9 * meta.n, meta.n)
   const context = canvas.getContext('webgl2', { alpha: false, antialias: false })
   const labels = overlay.getContext('2d')
-  if (!context || !labels) throw new Error('当前浏览器未提供 WebGL2，可以用模型搜索打开局部谱系。')
+  if (!context || !labels) throw new Error('WebGL 2 is unavailable. Use model search to open a lineage graph.')
   const gl = context
   const ctx = labels
   const program = createProgram(gl)
@@ -76,8 +86,6 @@ export function createRenderer(canvas: HTMLCanvasElement, overlay: HTMLCanvasEle
     gl.vertexAttribPointer(index, 1, index < 2 ? gl.FLOAT : gl.UNSIGNED_BYTE, false, 0, 0)
     return buffer
   })
-  const colorValues = POINT_STYLES.flatMap(({ color }) => [1, 3, 5].map(start => parseInt(color.slice(start, start + 2), 16) / 255))
-  gl.uniform3fv(gl.getUniformLocation(program, 'colors[0]'), colorValues)
   gl.enable(gl.BLEND)
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
   const uniforms = {
@@ -86,8 +94,10 @@ export function createRenderer(canvas: HTMLCanvasElement, overlay: HTMLCanvasEle
     zoom: gl.getUniformLocation(program, 'zoom'),
     dpr: gl.getUniformLocation(program, 'dpr'),
     filterKind: gl.getUniformLocation(program, 'filterKind'),
+    colors: gl.getUniformLocation(program, 'colors[0]'),
   }
 
+  let palette = mapPalette[initialTheme]
   let width = 1, height = 1, dpr = 1, scale = 1
   let offsetX = 0, offsetY = 0
   let selected: number | null = null
@@ -101,7 +111,6 @@ export function createRenderer(canvas: HTMLCanvasElement, overlay: HTMLCanvasEle
 
   function draw() {
     frame = 0
-    gl.clearColor(0.027, 0.039, 0.07, 1)
     gl.clear(gl.COLOR_BUFFER_BIT)
     gl.uniform2f(uniforms.viewport, width, height)
     gl.uniform2f(uniforms.offset, offsetX, offsetY)
@@ -122,22 +131,23 @@ export function createRenderer(canvas: HTMLCanvasElement, overlay: HTMLCanvasEle
       if (r < 19 || cx + r < 0 || cx - r > width || cy + r < 0 || cy - r > height) continue
       ctx.beginPath()
       ctx.arc(cx, cy, r, 0, Math.PI * 2)
-      ctx.strokeStyle = '#9eb5e735'
+      ctx.strokeStyle = palette.clusterOutline
       ctx.stroke()
       const fontSize = Math.min(18, Math.max(11, r / 8))
       ctx.font = `500 ${fontSize}px system-ui, sans-serif`
-      const halfWidth = (ctx.measureText(family.name).width + 8) / 2
+      const name = clusterLabel(family.name)
+      const halfWidth = (ctx.measureText(name).width + 8) / 2
       const box = { left: cx - halfWidth, right: cx + halfWidth, top: cy - r - 4 - fontSize, bottom: cy - r - 4 }
       if (box.top < 0 || labelsPlaced.some(label => box.left < label.right && box.right > label.left &&
         box.top < label.bottom && box.bottom > label.top)) continue
       labelsPlaced.push(box)
-      ctx.fillStyle = '#c2d1ed'
-      ctx.fillText(family.name, cx, box.bottom)
+      ctx.fillStyle = palette.clusterLabel
+      ctx.fillText(name, cx, box.bottom)
     }
     if (selected !== null) {
       ctx.beginPath()
       ctx.arc(x[selected] * scale + offsetX, y[selected] * scale + offsetY, 12, 0, Math.PI * 2)
-      ctx.strokeStyle = '#ffffff'
+      ctx.strokeStyle = palette.selected
       ctx.lineWidth = 1.5
       ctx.stroke()
       ctx.lineWidth = 1
@@ -146,6 +156,13 @@ export function createRenderer(canvas: HTMLCanvasElement, overlay: HTMLCanvasEle
 
   function schedule() {
     if (!frame) frame = requestAnimationFrame(draw)
+  }
+
+  function setTheme(theme: Theme) {
+    palette = mapPalette[theme]
+    gl.clearColor(...rgb(palette.background), 1)
+    gl.uniform3fv(uniforms.colors, POINT_STYLES.flatMap(({ color }) => rgb(color[theme])))
+    schedule()
   }
 
   const fitScale = () => Math.min(width, height) / (2.18 * meta.radius)
@@ -186,11 +203,13 @@ export function createRenderer(canvas: HTMLCanvasElement, overlay: HTMLCanvasEle
 
   const observer = new ResizeObserver(resize)
   observer.observe(canvas)
+  setTheme(initialTheme)
   resize()
   fit()
 
   return {
     fit,
+    setTheme,
     filter(group: GalaxyCluster | undefined, pointKind: PointKind | '') {
       const changedGroup = cluster?.name !== group?.name
       cluster = group

@@ -19,7 +19,7 @@ T = TypeVar("T")
 
 
 class RelationType(str, Enum):
-    """与 model-family-tree 完全一致的四种关系 + unknown。"""
+    """Four lineage relation types and an unknown category."""
 
     FINETUNE = "finetune"
     ADAPTER = "adapter"
@@ -63,7 +63,7 @@ class ModelSummary(BaseModel):
     likes: int | None = None
     created: str | None = None
     family: str | None = None
-    ghost: bool = Field(default=False, description="属性未收录的占位节点（上游 model-family-tree 称 ghost）")
+    ghost: bool = Field(default=False, description="A model ID without metadata in this snapshot.")
 
 
 class DatasetLink(BaseModel):
@@ -79,7 +79,7 @@ class ModelDetail(ModelSummary):
 
 class ImportRequest(BaseModel):
     source: str = Field(default="fixtures", description="fixtures | hubstats | modeltree")
-    limit: int | None = Field(default=None, description="最多导入多少个模型")
+    limit: int | None = Field(default=None, description="Maximum number of models to import.")
     snapshot_id: str | None = None
 
 
@@ -105,7 +105,7 @@ class ImportRecord(BaseModel):
 
 
 class SnapshotStats(BaseModel):
-    """数据页用的快照概况。"""
+    """Snapshot coverage statistics."""
 
     snapshot_id: str
     model_count: int
@@ -127,7 +127,7 @@ class DatasetUsage(BaseModel):
 
 
 class GraphNode(BaseModel):
-    """形状直接对齐 Cytoscape 的 node.data，前端零转换。"""
+    """Node attributes compatible with the Cytoscape data object."""
 
     id: str
     label: str
@@ -165,13 +165,13 @@ class GraphResponse(BaseModel):
 
 class Metrics(BaseModel):
     model_count: int
-    edge_count: int = Field(description="关系条数（带类型去重后）")
-    unique_pair_count: int = Field(description="唯一上下游对，用于总边数")
-    parent_count: int = Field(description="有下游的模型数")
-    root_count: int = Field(description="没有上游的模型数")
-    ghost_count: int = Field(description="属性未收录的占位节点数")
+    edge_count: int = Field(description="Number of distinct typed edges.")
+    unique_pair_count: int = Field(description="Number of distinct parent–child pairs.")
+    parent_count: int = Field(description="Number of models with descendants.")
+    root_count: int = Field(description="Number of models without a parent edge.")
+    ghost_count: int = Field(description="Number of model IDs without metadata.")
     family_count: int
-    cyclic_node_count: int = Field(description="处在环上的节点数，用可达性自环判定")
+    cyclic_node_count: int = Field(description="Number of nodes in reciprocal pairs.")
 
 
 class TypeBucket(BaseModel):
@@ -181,8 +181,8 @@ class TypeBucket(BaseModel):
 
 class UpstreamRank(BaseModel):
     model_id: str
-    direct: int = Field(description="直接下游数")
-    total: int = Field(description="可达后代数（含间接）")
+    direct: int = Field(description="Number of distinct direct descendants.")
+    total: int = Field(description="Number of distinct reachable descendants, including indirect paths.")
     family: str | None = None
 
 
@@ -193,11 +193,11 @@ class FamilyBucket(BaseModel):
 
 
 class Concentration(BaseModel):
-    """集中度：口径见 docs/CONTRACTS.md。
+    """Parent concentration. See docs/CONTRACTS.md for the computation.
 
-    hhi         = Σ(直接下游数/总关系数)²，0..1
-    hhi_scaled  = hhi × 10000，产业组织学常用写法
-    top10_share = 前 10 上游的直接下游数之和 / 总关系数
+    hhi         = Sum of squared parent shares, on a scale from 0 to 1.
+    hhi_scaled  = HHI multiplied by 10,000.
+    top10_share = Combined share of the 10 leading parents.
     """
 
     hhi: float
@@ -207,9 +207,9 @@ class Concentration(BaseModel):
 
 
 class DataQuality(BaseModel):
-    ghost_ratio: float = Field(description="属性未收录的上游占全部上游的比例")
+    ghost_ratio: float = Field(description="Share of parent models whose metadata is missing.")
     ghost_parent_count: int
-    cyclic_node_count: int = Field(description="互相指向的二元环上的节点数")
+    cyclic_node_count: int = Field(description="Number of nodes in reciprocal pairs.")
 
 
 class CaseRef(BaseModel):
@@ -302,7 +302,7 @@ class DiffEdge(BaseModel):
 
 
 class MetricDelta(BaseModel):
-    """对比一个指标在声明图与补全图中的取值。计数用整数、份额用小数，统一用 float 承载。"""
+    """Compare a metric between the declared and augmented graphs. Shares are fractions."""
 
     declared: float
     completed: float

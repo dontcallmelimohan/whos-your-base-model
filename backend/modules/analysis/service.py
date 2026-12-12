@@ -31,30 +31,10 @@ from shared.contracts import (
     FamilyBucket,
     Metrics,
     RelationType,
-    TypeBucket,
     UpstreamRank,
 )
 
 TOP_N = 10
-
-
-def _type_distribution(
-    conn: sqlite3.Connection, snapshot_id: str, view: str
-) -> list[TypeBucket]:
-    rows = conn.execute(
-        f"""SELECT relation_type, count(*) AS c FROM relations
-           WHERE snapshot_id = ? AND {graph_read.view_filter(view)}
-           GROUP BY relation_type ORDER BY c DESC, relation_type""",
-        (snapshot_id,),
-    ).fetchall()
-    buckets: list[TypeBucket] = []
-    for row in rows:
-        try:
-            rtype = RelationType(row["relation_type"])
-        except ValueError:
-            rtype = RelationType.UNKNOWN
-        buckets.append(TypeBucket(type=rtype, count=int(row["c"])))
-    return buckets
 
 
 def _direct_counts(
@@ -102,9 +82,7 @@ def _totals_for(
     return {parent_id: descendants(parent_id) for parent_id in parent_ids}
 
 
-def _concentration(
-    conn: sqlite3.Connection, snapshot_id: str, direct_rows: list[sqlite3.Row], relation_count: int
-) -> Concentration:
+def _concentration(direct_rows: list[sqlite3.Row], relation_count: int) -> Concentration:
     total = relation_count or 1
     shares = sorted((int(row["direct"]) / total for row in direct_rows), reverse=True)
     hhi = round(sum(share**2 for share in shares), 4)
@@ -247,8 +225,8 @@ def build_analysis(
 ) -> AnalysisResponse:
     snapshot = graph_read.get_snapshot(conn, snapshot_id)
     direct_rows = _direct_counts(conn, snapshot_id, view)
-    relation_count = graph_read.count_relations(conn, snapshot_id, view)
     quality = _data_quality(conn, snapshot_id, view)
+    metrics = _metrics(conn, snapshot_id, len(direct_rows), quality.cyclic_node_count, view)
 
     ids = {
         row["model_id"]
@@ -260,11 +238,11 @@ def build_analysis(
     return AnalysisResponse(
         snapshot_id=snapshot["id"],
         rule_version=snapshot["rule_version"],
-        scope_note=snapshot["scope_note"],
-        metrics=_metrics(conn, snapshot_id, len(direct_rows), quality.cyclic_node_count, view),
-        concentration=_concentration(conn, snapshot_id, direct_rows, relation_count),
+        scope_note=graph_read.snapshot_scope_note(snapshot["scope_note"]),
+        metrics=metrics,
+        concentration=_concentration(direct_rows, metrics.edge_count),
         data_quality=quality,
-        type_distribution=_type_distribution(conn, snapshot_id, view),
+        type_distribution=graph_read.relation_type_distribution(conn, snapshot_id, view),
         top_upstream=_top_upstream(conn, snapshot_id, direct_rows, TOP_N, view),
         family_distribution=_family_distribution(conn, snapshot_id),
         cases=_cases(ids),

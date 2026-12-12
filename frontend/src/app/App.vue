@@ -1,18 +1,32 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 
-import { api } from '@/shared/api'
-import { theme, toggleTheme } from '@/shared/theme'
+import { fetchHealth } from '@/shared/snapshots'
+import ThemeToggle from '@/shared/ThemeToggle.vue'
 import type { Health } from '@/shared/types'
 
 const route = useRoute()
+const lineageWorkspace = computed(() => route.name === 'lineage')
+const ecosystem = computed(() => route.meta.ecosystem === true)
+const ecosystemViews = [
+  { name: 'catalog', label: 'Catalog' },
+  { name: 'rankings', label: 'Rankings' },
+  { name: 'trends', label: 'Trends' },
+  { name: 'galaxy', label: 'Map' },
+  { name: 'analysis', label: 'Analysis' },
+  { name: 'data', label: 'Data' },
+]
 const health = ref<Health | null>(null)
 const offline = ref(false)
+const snapshotQuery = computed(() => {
+  const snapshot = route.query.snapshot
+  return typeof snapshot === 'string' && snapshot ? { snapshot } : {}
+})
 
 async function refresh() {
   try {
-    health.value = await api<Health>('/api/health')
+    health.value = await fetchHealth()
     offline.value = false
   } catch {
     offline.value = true
@@ -23,55 +37,70 @@ onMounted(refresh)
 </script>
 
 <template>
-  <div class="app">
-    <header class="topbar">
-      <div class="brand">
-        <span class="brand-title">AI 模型供应链平台</span>
-        <span class="brand-sub">model-supply-chain</span>
-      </div>
+  <div class="app" :class="{ 'app-viewport': lineageWorkspace }">
+    <header v-if="!lineageWorkspace" class="topbar">
+      <RouterLink class="brand" :to="{ name: 'home', query: snapshotQuery }" aria-label="Who Is Your Base Model? Home">
+        Who Is Your Base Model?
+      </RouterLink>
 
-      <nav class="nav">
-        <RouterLink to="/data">数据管理</RouterLink>
-        <RouterLink to="/catalog">目录</RouterLink>
-        <RouterLink to="/lineage">谱系</RouterLink>
-        <RouterLink to="/evidence">核验</RouterLink>
-        <RouterLink to="/galaxy">大图</RouterLink>
-        <RouterLink to="/analysis">生态分析</RouterLink>
+      <nav class="nav" aria-label="Main navigation">
+        <RouterLink :to="{ name: 'home', query: snapshotQuery }">Search</RouterLink>
+        <RouterLink :to="{ name: 'catalog', query: snapshotQuery }" :class="{ 'section-active': ecosystem }">Ecosystem</RouterLink>
       </nav>
 
       <div class="status">
-        <span v-if="offline" class="badge badge-danger">后端未连接</span>
-        <span v-else-if="health?.data_ready" class="badge badge-ok">
-          {{ health.snapshot_id }} · {{ health.model_count.toLocaleString() }} 模型
-        </span>
-        <span v-else class="badge badge-warn">无数据</span>
+        <span v-if="offline" class="badge badge-danger" role="status">Server offline</span>
+        <span v-else-if="health && !health.data_ready" class="badge badge-warn">No snapshots</span>
+        <RouterLink v-else-if="snapshotQuery.snapshot" class="badge snapshot-status-link"
+          :to="{ name: 'data', query: snapshotQuery }" :title="snapshotQuery.snapshot">
+          {{ snapshotQuery.snapshot }}
+        </RouterLink>
 
-        <button
-          class="icon-btn"
-          :title="theme === 'dark' ? '切换到亮色' : '切换到暗色'"
-          :aria-label="theme === 'dark' ? '切换到亮色' : '切换到暗色'"
-          @click="toggleTheme"
-        >
-          <svg v-if="theme === 'dark'" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
-            <circle cx="12" cy="12" r="4.2" />
-            <path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6" stroke-linecap="round" />
-          </svg>
-          <svg v-else width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
-            <path d="M20.5 14.6A8.6 8.6 0 1 1 9.4 3.5a6.9 6.9 0 0 0 11.1 11.1Z" stroke-linejoin="round" />
-          </svg>
-        </button>
+        <ThemeToggle />
       </div>
     </header>
 
-    <main class="content" :class="{ 'content-wide': route.name === 'catalog' || route.name === 'data' || route.name === 'galaxy' }">
-      <RouterView @data-updated="refresh" />
-      <p class="footnote">
-        数据来源 hub-stats（Apache-2.0）· 字段口径与界面参考
-        <a href="https://github.com/h9-tec/model-family-tree" target="_blank" rel="noreferrer">model-family-tree</a>
-        （MIT）与
-        <a href="https://huggingface.co/spaces/EQTYLab/lineage-explorer" target="_blank" rel="noreferrer">lineage-explorer</a>
-        （Apache-2.0）· 课程作业
-      </p>
+    <main class="content" :class="{
+      'content-viewport': lineageWorkspace,
+      'content-wide': ecosystem,
+    }">
+      <nav v-if="ecosystem" class="ecosystem-nav" aria-label="Ecosystem views">
+        <RouterLink v-for="view in ecosystemViews" :key="view.name" :to="{ name: view.name, query: snapshotQuery }">
+          {{ view.label }}
+        </RouterLink>
+      </nav>
+      <RouterView v-slot="{ Component }">
+        <component :is="Component" :key="route.name" v-bind="route.name === 'home'
+          ? { snapshotId: snapshotQuery.snapshot ?? health?.snapshot_id ?? undefined }
+          : {}" @data-updated="refresh" />
+      </RouterView>
     </main>
   </div>
 </template>
+
+<style scoped>
+.app-viewport { min-height: 0; }
+.nav .section-active { color: var(--accent-ink); font-weight: 550; border-bottom-color: var(--accent-ink); }
+.ecosystem-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem clamp(.85rem, 3vw, 1.6rem);
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 1.3rem;
+}
+.ecosystem-nav a {
+  padding: .5rem .1rem;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  color: var(--muted);
+  font-size: .9rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.ecosystem-nav a:hover { color: var(--fg); }
+.ecosystem-nav a[aria-current='page'] { color: var(--accent-ink); border-color: currentColor; }
+.content.content-viewport {
+  max-width: none; height: 100vh; height: 100dvh; flex: none;
+  margin: 0; padding: 0; overflow: hidden;
+}
+</style>

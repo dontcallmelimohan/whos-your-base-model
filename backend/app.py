@@ -61,11 +61,11 @@ def _health() -> HealthResponse:
 
 def create_app() -> FastAPI:
     app = FastAPI(
-        title="AI 模型供应链交互与分析平台",
+        title="Model Lineage API",
         version="0.2.0",
         description=(
-            "开放模型谱系查询与证据核验平台。四个工作包：目录与数据/分析、谱系图、证据检索、自动核验与补全。"
-            "接口契约见 docs/CONTRACTS.md。"
+            "Explore declared model dependencies and evidence-supported additions across versioned snapshots. "
+            "See docs/CONTRACTS.md for the interface contract."
         ),
     )
     install_error_handlers(app)
@@ -91,7 +91,7 @@ def create_app() -> FastAPI:
 
     @app.get("/api/meta", response_model=MetaResponse, tags=["shared"])
     def meta() -> MetaResponse:
-        """给前端和文档用的常量，避免前后端各写一份上限。"""
+        """Limits and relation types used by the client."""
         return MetaResponse(
             max_page_size=config.MAX_PAGE_SIZE,
             max_depth=config.MAX_DEPTH,

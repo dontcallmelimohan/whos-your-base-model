@@ -23,7 +23,7 @@ def read_layout(snapshot_id: str):
     except sqlite3.OperationalError as error:
         if path.exists():
             raise
-        raise not_ready("此快照尚未生成 Galaxy 点云，请先运行 scripts.build_galaxy") from error
+        raise not_ready("This snapshot has no precomputed layout.") from error
     conn.row_factory = sqlite3.Row
     try:
         yield conn

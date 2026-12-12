@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import json
 import sqlite3
 
 from fastapi import APIRouter, Depends, Query
@@ -49,8 +48,15 @@ def candidates_summary(
 
 
 @router.get("/relations/{relation_id}", response_model=RelationDetail)
-def get_relation(relation_id: str, conn: sqlite3.Connection = Depends(get_conn)) -> RelationDetail:
-    return service.relation_detail(conn, relation_id)
+def get_relation(relation_id: str, snapshot_id: str | None = None,
+                 conn: sqlite3.Connection = Depends(get_conn)) -> RelationDetail:
+    return service.relation_detail(conn, relation_id, snapshot_id)
+
+
+@router.get("/relations/{relation_id}/verification")
+def relation_verification(relation_id: str, snapshot_id: str | None = None,
+                          conn: sqlite3.Connection = Depends(get_conn)):
+    return runs.latest_for_relation(conn, snapshot_id, relation_id)
 
 
 @router.post("/relations/{relation_id}/reviews", response_model=RelationDetail)
@@ -96,5 +102,5 @@ def latest_run(model_id: str, snapshot_id: str | None = None, parent_id: str | N
 def read_run(run_id: int, conn: sqlite3.Connection = Depends(get_conn)):
     row = conn.execute("SELECT result FROM verification_runs WHERE id=?", (run_id,)).fetchone()
     if not row:
-        raise not_found("核验记录不存在")
-    return json.loads(row[0])
+        raise not_found("Verification run not found.")
+    return runs.stored_report(row[0])

@@ -71,13 +71,13 @@ def build_families(conn, snapshot, view):
     ranked = sorted(families, key=lambda f: -f["cumulative"][-1])
     if ranked[0]["cumulative"][-1]:
         a, b = ranked[:2]
-        observations.append(f"{first} 至 {end}，有创建日期的累计后代中，"
-                            f"{a['name']} 有 {a['cumulative'][-1]:,} 个，{b['name']} 有 {b['cumulative'][-1]:,} 个。")
+        observations.append(f"From {first} to {end}, {a['name']} had {a['cumulative'][-1]:,} dated "
+                            f"descendants and {b['name']} had {b['cumulative'][-1]:,}.")
         counts = a["cumulative"]
         peak = max(range(len(counts)), key=lambda i: counts[i] - (counts[i-1] if i else 0))
         gain = counts[peak] - (counts[peak-1] if peak else 0)
-        observations.append(f"{a['name']} 在 {months[peak]} 新增 {gain:,} 个后代，"
-                            f"为 {first} 至 {end} 期间该家族的月度最高值。")
-    return dict(snapshot_id=sid, view=view, scope_note=snapshot["scope_note"],
+        observations.append(f"{a['name']} reached its largest monthly increase in {months[peak]}, "
+                            f"with {gain:,} new descendants.")
+    return dict(snapshot_id=sid, view=view, scope_note=graph_read.snapshot_scope_note(snapshot["scope_note"]),
                 model_count=graph_read.count_models(conn, sid), months=months, families=families,
                 observations=observations)

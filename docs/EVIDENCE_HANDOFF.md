@@ -2,7 +2,7 @@
 
 > 2026-11-23 · 对应分工 v5。改动这里要同步：
 > `backend/modules/evidence/retrieval/`、`verification/`、
-> `frontend/src/modules/evidence/fields.ts` 与 `docs/CONTRACTS.md`。
+> `frontend/src/shared/evidenceFields.ts` 与 `docs/CONTRACTS.md`。
 
 任务 3 产出**候选和证据**，任务 4 产出**判定、核验记录和入图状态**。
 两边只通过下面这些字段交接，不直接改对方的代码。
@@ -34,7 +34,7 @@
 ### 1.3 检索记录（来源范围与失败）
 
 任务 3 还要交出「查过哪些来源、哪些打不开」，字段与前端
-`fields.ts` 的 `RetrievalRecord` 对齐：
+`evidenceFields.ts` 的 `RetrievalRecord` 对齐：
 
 ```json
 {
@@ -142,7 +142,7 @@
 | 判定词汇与入口 | `backend/modules/evidence/verification/judge.py` |
 | 候选查询、复核记录 | `backend/modules/evidence/verification/service.py` |
 | 批处理入口 | `backend/modules/evidence/verification/batch.py` |
-| 前端字段与文案 | `frontend/src/modules/evidence/fields.ts` |
+| 前端字段与文案 | `frontend/src/shared/evidenceFields.ts` |
 | 接口契约 | `docs/CONTRACTS.md` 第 7、8 节 |
 
 ## 7. 待定（需四人同意后改冻结层）

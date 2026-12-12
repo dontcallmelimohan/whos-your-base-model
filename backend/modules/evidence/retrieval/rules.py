@@ -57,12 +57,12 @@ def metadata(doc):
         try:
             end = lines.index("---", 1)
         except ValueError:
-            raise ValueError("模型卡 YAML 未闭合")
+            raise ValueError("Model-card YAML is unterminated.")
         obj = yaml.safe_load("\n".join(lines[1:end]))
     else:
         obj = {}
     if obj is not None and not isinstance(obj, dict):
-        raise ValueError("元数据不是映射")
+        raise ValueError("The metadata must be a mapping.")
     return obj or {}
 
 

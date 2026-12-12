@@ -1,7 +1,7 @@
 """任务 2：有限深度邻接遍历。
 
 实现要点（对应方案 F3）：
-    * 默认一层，最多两层，由 config.MAX_DEPTH 强制
+    * 默认一层，最大深度由 config.MAX_DEPTH 限制
     * 用 visited 集合防环，同一节点只入队一次
     * 先按 BFS 顺序收集，再按节点上限截断，保证保留离根最近的节点
     * 截断时返回 truncated=True，前端必须显示提示
@@ -22,7 +22,7 @@ from shared.errors import invalid, not_found
 
 
 class DownstreamPage(BaseModel):
-    """当前页包含直接下游节点，以及从根模型指向这些节点的关系。"""
+    """A page of direct descendants with edges from the focal model."""
 
     snapshot_id: str
     root: str
@@ -73,7 +73,7 @@ def build_downstream_page(
 ) -> DownstreamPage:
     root_row = graph_read.get_model(conn, snapshot_id, root_id)
     if root_row is None and not graph_read.has_relation(conn, snapshot_id, root_id, view):
-        raise not_found(f"模型不存在: {root_id}", {"snapshot_id": snapshot_id})
+        raise not_found(f"Model not found: {root_id}", {"snapshot_id": snapshot_id})
 
     total, child_ids, rows, next_cursor = graph_read.read_downstream_page(
         conn, snapshot_id, root_id, view, relation_type, page_size, after
@@ -102,22 +102,22 @@ def build_local_graph(
     view: str = "declared",
 ) -> GraphResponse:
     if not 1 <= depth <= config.MAX_DEPTH:
-        raise invalid(f"depth 必须在 1..{config.MAX_DEPTH} 之间", {"depth": depth})
+        raise invalid(f"Depth must be between 1 and {config.MAX_DEPTH}.", {"depth": depth})
     if not 1 <= limit <= config.MAX_GRAPH_NODES:
-        raise invalid(f"limit 必须在 1..{config.MAX_GRAPH_NODES} 之间", {"limit": limit})
+        raise invalid(f"Limit must be between 1 and {config.MAX_GRAPH_NODES}.", {"limit": limit})
     if direction not in ("upstream", "downstream", "both"):
-        raise invalid("direction 只能是 upstream / downstream / both", {"direction": direction})
+        raise invalid("Direction must be upstream, downstream, or both.", {"direction": direction})
     if view not in ("declared", "completed"):
-        raise invalid("view 只能是 declared / completed", {"view": view})
+        raise invalid("View must be declared or completed.", {"view": view})
     if relation_type and relation_type not in config.RELATION_TYPES:
         raise invalid(
-            "relation_type 不在允许范围内",
+            "Unsupported relation type.",
             {"relation_type": relation_type, "allowed": list(config.RELATION_TYPES)},
         )
 
     root_row = graph_read.get_model(conn, snapshot_id, root_id)
     if root_row is None and not graph_read.has_relation(conn, snapshot_id, root_id, view):
-        raise not_found(f"模型不存在: {root_id}", {"snapshot_id": snapshot_id})
+        raise not_found(f"Model not found: {root_id}", {"snapshot_id": snapshot_id})
 
     directions = ["upstream", "downstream"] if direction == "both" else [direction]
 

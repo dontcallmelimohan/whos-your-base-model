@@ -33,9 +33,9 @@ def retrieve(conn, snapshot_id, model_id, parent_id=None, online=False):
     sid = snapshot["id"]
     in_snapshot = graph_read.get_model(conn, sid, model_id) is not None
     if not in_snapshot and not online:
-        raise not_found(f"当前快照没有模型 {model_id}")
+        raise not_found(f"Model not found in this snapshot: {model_id}")
     if parent_id == model_id:
-        raise invalid("上下游模型必须不同")
+        raise invalid("Parent and child models must differ.")
     declared = graph_read.neighbours(conn, sid, [model_id], "upstream")
     scan, cards = sources.local_scan(conn, snapshot, model_id)
     fields, claims = parse(scan)
@@ -81,7 +81,7 @@ def retrieve(conn, snapshot_id, model_id, parent_id=None, online=False):
     if not scan.documents and not online:
         unavailable = True
         scan.failures.append(sources.SourceFailure(model_id, "README.md / config", "not_found",
-                                                  "本地未收录正文或配置"))
+                                                  "No local model-card text or configuration."))
     results = []
     for (parent, kind), rel in sorted(keys.items()):
         mentioned = any(parent in d.text for d in scan.documents)

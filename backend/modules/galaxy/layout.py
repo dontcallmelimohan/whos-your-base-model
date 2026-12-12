@@ -201,11 +201,11 @@ def layout(models: list[Model], children: list[list[tuple[int, int]]]) -> Galaxy
     groups = defaultdict(list)
     seen: set[int] = set()
     for root in roots:
-        family = models[root].family or "未归类"
+        family = models[root].family or "Unclassified"
         groups[family].append(_radial_tree(root, children, seen, root_kind=5))
     for i, edges in enumerate(children):
         if i not in seen and (edges or i in has_parent):
-            groups["环与未归根分支"].append(_radial_tree(i, children, seen, root_kind=4))
+            groups["Cycles and unrooted branches"].append(_radial_tree(i, children, seen, root_kind=4))
 
     packed = []
     for family, trees in groups.items():

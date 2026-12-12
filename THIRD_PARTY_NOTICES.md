@@ -43,11 +43,11 @@ SOFTWARE.
 - 使用范围：模型元数据与 `baseModels` 标签，作为平台的基础数据。
 - 数据文件本身不进入 Git，使用时请注明快照日期。
 
-## 3. Lineage Explorer（仅参考交互）
+## 3. Lineage Explorer（参考交互与实现）
 
 - 来源：<https://huggingface.co/spaces/EQTYLab/lineage-explorer>
 - 许可：Apache-2.0（Space README 声明）
-- 使用范围：**只参考界面组织方式**（分栏、点击展开、边详情面板）。
+- 使用范围：参考分栏、边详情、选中后沿有向关系突出子图、淡化其他节点和视口居中动画。项目界面以 Vue 和 SVG 实现，读取本项目的模型快照和关系证据。
 - 若后续复制其代码，需保留其版权与 NOTICE，并在本节补充具体文件清单。
 - 注意：其数据来自模型仓库内的 `.eqtylab/` manifest，与本项目使用的 `base_model` 标签不是同一来源。
 

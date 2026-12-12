@@ -44,7 +44,7 @@ def download_file(revision: str, destination: Path) -> None:
 def sync_hubstats(limit: int | None = None) -> dict:
     row_limit = config.DEFAULT_IMPORT_LIMIT if limit is None else limit
     if row_limit < 0:
-        raise invalid("limit 必须 >= 0，0 表示全量")
+        raise invalid("Limit must be nonnegative. Use 0 for all models.")
 
     # 独立锁文件让 CLI 与 Web 共用互斥锁，下载期间主数据库仍可读写。
     database = config.db_path()
@@ -56,7 +56,7 @@ def sync_hubstats(limit: int | None = None) -> dict:
         except sqlite3.OperationalError as exc:
             if exc.sqlite_errorcode != sqlite3.SQLITE_BUSY:
                 raise
-            raise ApiError("conflict", "正在同步 hub-stats，请稍后刷新数据页", 409) from exc
+            raise ApiError("conflict", "A hub-stats sync is already running. Refresh the Data page later.", 409) from exc
 
         revision, date, checksum = latest_file()
         snapshot_id = hubstats_snapshot_id(revision, row_limit, date)
@@ -68,7 +68,7 @@ def sync_hubstats(limit: int | None = None) -> dict:
             ).fetchone()
             if existing is not None:
                 if existing["input_hash"] != checksum:
-                    raise ApiError("conflict", "该快照的校验值与 Hugging Face 不一致", 409)
+                    raise ApiError("conflict", "The snapshot checksum differs from the Hugging Face source.", 409)
                 return {**_result(conn, snapshot_id, "hubstats", checksum), "updated": False}
         finally:
             conn.close()
@@ -83,6 +83,6 @@ def sync_hubstats(limit: int | None = None) -> dict:
         return {**result, "updated": True}
     except (URLError, OSError, ValueError, TypeError, KeyError, StopIteration) as exc:
         logger.warning("hub-stats sync failed (%s)", type(exc).__name__)
-        raise ApiError("hubstats_sync_failed", "无法同步 hub-stats，请检查网络及可用磁盘空间后重试", 502) from exc
+        raise ApiError("hubstats_sync_failed", "Could not sync hub-stats. Check network access and available disk space.", 502) from exc
     finally:
         lock.close()

@@ -11,7 +11,7 @@ from .runs import verify
 
 def run_batch(snapshot_id=None, limit=None):
     if limit is not None and limit < 1:
-        raise invalid("limit 必须为正数")
+        raise invalid("Limit must be positive.")
     with closing(connect()) as conn:
         sid = graph_read.get_snapshot(conn, snapshot_id)["id"]
         summary = dict(snapshot_id=sid, scanned_models=0, created_candidates=0, created_evidence=0)

@@ -13,7 +13,7 @@ def extract_candidates(snapshot_id=None, source="fixtures"):
         init_schema(conn)
         snap = graph_read.get_snapshot(conn, snapshot_id)
         if source != "fixtures" or snap["source"] != "fixtures/seed.json":
-            raise not_ready("样例抽取仅适用于 fixtures 快照，真实数据使用 /api/verifications",
+            raise not_ready("Candidate extraction is available for fixture snapshots. Use /api/verifications for other sources.",
                             {"allowed": ["fixtures"]})
         sid = snap["id"]
         result = dict(snapshot_id=sid, source=source, scanned_models=0,

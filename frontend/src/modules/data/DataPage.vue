@@ -1,54 +1,69 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 
 import { errorText } from '@/shared/api'
-import type { DatasetUsage, Health, ImportRecord, Snapshot, SnapshotStats } from '@/shared/types'
+import { formatNumber } from '@/shared/format'
+import { relationLabels } from '@/shared/relationLabels'
+import { fetchSnapshots, useActiveSnapshotId } from '@/shared/snapshots'
+import type { DatasetUsage, Snapshot, SnapshotStats } from '@/shared/types'
 
-import { fetchDatasets, fetchHealth, fetchImports, fetchSnapshots, fetchStats, postImport, syncHubStats } from './api'
+import { fetchDatasets, fetchStats, postImport, syncHubStats } from './api'
 
 const emit = defineEmits<{ 'data-updated': [] }>()
-const health = ref<Health | null>(null)
-const snapshots = ref<Snapshot[]>([])
-const selected = ref<string>('')
+const route = useRoute()
+const router = useRouter()
+const current = ref<Snapshot>()
+const snapshotId = useActiveSnapshotId()
 const stats = ref<SnapshotStats | null>(null)
 const datasets = ref<DatasetUsage[]>([])
-const imports = ref<ImportRecord[]>([])
 
 const loading = ref(false)
 const detailLoading = ref(false)
 const importing = ref(false)
 const error = ref('')
 const notice = ref('')
-const snapshotPicker = ref<HTMLSelectElement | null>(null)
 
 const source = ref('hubstats-online')
-const limit = ref<number | string>(20000)
+const hubStatsScopes = [
+  { label: 'Compact', limit: 5000 },
+  { label: 'Standard', limit: 20000 },
+  { label: 'Extended', limit: 50000 },
+  { label: 'Full dataset', limit: 0 },
+]
+const modelTreeScopes = [
+  { label: 'Compact', limit: 500 },
+  { label: 'Extended', limit: 1500 },
+  { label: 'Full sample', limit: 3000 },
+]
+const hubStatsLimit = ref(20000)
+const modelTreeLimit = ref(3000)
+const modelTree = computed(() => source.value === 'modeltree')
+const scopes = computed(() => modelTree.value ? modelTreeScopes : hubStatsScopes)
+const modelLimit = computed({
+  get: () => (modelTree.value ? modelTreeLimit : hubStatsLimit).value,
+  set: (value: number) => { (modelTree.value ? modelTreeLimit : hubStatsLimit).value = value },
+})
 let detailRequest = 0
-
-const current = computed(() => snapshots.value.find((item) => item.id === selected.value) ?? null)
 
 const revision = computed(() => current.value?.source.match(/^hubstats:([0-9a-f]{40})$/)?.[1])
 const otherSources: Record<string, string> = {
-  hubstats: '本地 Parquet', modeltree: 'Model Family Tree', fixtures: '开发样例',
+  hubstats: 'Local Parquet', modeltree: 'Model Family Tree', fixtures: 'Demo dataset',
 }
 const sourceLabel = computed(() => {
   const value = current.value?.source ?? ''
   if (revision.value) return 'Hugging Face · hub-stats'
-  if (value.startsWith('hubstats:')) return 'hub-stats · 本地文件'
+  if (value.startsWith('hubstats:')) return 'hub-stats · Local file'
   if (value.startsWith('modeltree')) return otherSources.modeltree
   if (value.startsWith('fixtures')) return otherSources.fixtures
   return value
 })
-const isActive = computed(() => selected.value !== '' && health.value?.snapshot_id === selected.value)
 const kpis = computed(() => stats.value ? [
-  { label: '模型节点', value: stats.value.model_count },
-  { label: '声明关系', value: stats.value.relation_count },
-  { label: '占位上游', value: stats.value.ghost_count },
-  { label: '数据集关联', value: stats.value.dataset_link_count },
+  { label: 'Model nodes', value: stats.value.model_count },
+  { label: 'Declared edges', value: stats.value.relation_count },
+  { label: 'ID-only nodes', value: stats.value.ghost_count },
+  { label: 'Dataset links', value: stats.value.dataset_link_count },
 ] : [])
-const relationLabels: Record<string, string> = {
-  finetune: '微调', adapter: '适配器', quantized: '量化', merge: '合并', unknown: '未知',
-}
 const typeRows = computed(() => {
   if (!stats.value) return []
   const total = stats.value.type_distribution.reduce((sum, item) => sum + item.count, 0) || 1
@@ -58,46 +73,24 @@ const typeRows = computed(() => {
   }))
 })
 
-function formatNumber(value: number | null | undefined): string {
-  return value === null || value === undefined ? '—' : value.toLocaleString()
-}
-
-const importDate = new Intl.DateTimeFormat('zh-CN', {
-  timeZone: 'Asia/Shanghai',
-  year: 'numeric', month: '2-digit', day: '2-digit',
-  hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-})
-
-function formatDate(value: string): string {
-  const iso = value.replace(' ', 'T')
-  const date = new Date(/(?:Z|[+-]\d{2}:?\d{2})$/.test(iso) ? iso : iso + 'Z')
-  return Number.isNaN(date.valueOf()) ? value : importDate.format(date)
-}
-
 function datasetUrl(id: string): string | undefined {
   if (!/^[\w.-]+(?:\/[\w.-]+)?$/.test(id)) return undefined
   return 'https://huggingface.co/datasets/' + id.split('/').map(encodeURIComponent).join('/')
 }
 
-function inspectHistory(snapshotId: string) {
-  selected.value = snapshotId
-  void onSelect()
-  snapshotPicker.value?.focus({ preventScroll: true })
-  snapshotPicker.value?.scrollIntoView({ block: 'center' })
+function selectSnapshot(snapshot: string) {
+  return router.replace({ name: 'data', query: { snapshot } })
 }
 
 async function loadAll() {
   loading.value = true
   error.value = ''
   try {
-    const [nextHealth, list, history] = await Promise.all([fetchHealth(), fetchSnapshots(), fetchImports(10)])
-    health.value = nextHealth
-    snapshots.value = list.items
-    if (!selected.value || !snapshots.value.some((item) => item.id === selected.value)) {
-      selected.value = list.items[0]?.id ?? ''
-    }
-    imports.value = history.items
-    await loadSnapshotDetail()
+    const list = await fetchSnapshots()
+    current.value = list.items[0]
+    const active = current.value?.id
+    if (route.name === 'data' && active && active !== snapshotId.value) await selectSnapshot(active)
+    await loadSnapshotDetail(active)
   } catch (err) {
     error.value = errorText(err)
   } finally {
@@ -105,16 +98,15 @@ async function loadAll() {
   }
 }
 
-async function loadSnapshotDetail() {
-  const snapshotId = selected.value
+async function loadSnapshotDetail(active?: string) {
   const request = ++detailRequest
   stats.value = null
   datasets.value = []
-  detailLoading.value = Boolean(snapshotId)
-  if (!snapshotId) return
+  detailLoading.value = Boolean(active)
+  if (!active) return
   try {
     const [nextStats, nextDatasets] = await Promise.all([
-      fetchStats(snapshotId), fetchDatasets(snapshotId, 10),
+      fetchStats(active), fetchDatasets(active, 10),
     ])
     if (request === detailRequest) {
       stats.value = nextStats
@@ -127,29 +119,19 @@ async function loadSnapshotDetail() {
   }
 }
 
-async function onSelect() {
-  error.value = ''
-  try {
-    await loadSnapshotDetail()
-  } catch (err) {
-    error.value = errorText(err)
-  }
-}
-
 async function runImport() {
   importing.value = true
   error.value = ''
   notice.value = ''
   try {
-    const requested = limit.value === '' ? 20000 : Number(limit.value)
     const online = source.value === 'hubstats-online'
     const result = online
-      ? await syncHubStats(requested)
-      : await postImport(source.value, source.value === 'fixtures' ? null : requested)
+      ? await syncHubStats(modelLimit.value)
+      : await postImport(source.value, source.value === 'fixtures' ? null : modelLimit.value)
     notice.value = 'updated' in result && result.updated === false
-      ? '本地已有最新版本，已切换到该快照。'
-      : `导入完成，收录 ${formatNumber(result.model_count)} 个模型节点和 ${formatNumber(result.relation_count)} 条声明关系。`
-    selected.value = result.snapshot_id
+      ? 'The latest snapshot is already available locally.'
+      : `Imported ${formatNumber(result.model_count)} models and ${formatNumber(result.relation_count)} declared edges.`
+    if (route.name === 'data') await selectSnapshot(result.snapshot_id)
     emit('data-updated')
     await loadAll()
   } catch (err) {
@@ -159,6 +141,10 @@ async function runImport() {
   }
 }
 
+watch(() => route.query.snapshot, () => {
+  if (route.name === 'data' && !importing.value && !loading.value) void loadAll()
+})
+
 onMounted(loadAll)
 </script>
 
@@ -166,12 +152,15 @@ onMounted(loadAll)
   <section class="data-workspace">
     <header class="workspace-heading">
       <div>
-        <h1>数据管理</h1>
-        <p>同步 Hugging Face 模型数据，按快照检查来源和覆盖范围。</p>
+        <h1>Data and Provenance</h1>
+        <p>Inspect source revisions, import scope, and snapshot coverage.</p>
       </div>
-      <button class="ghost refresh-button" :disabled="loading || importing" @click="loadAll">
-        {{ loading ? '刷新中…' : '刷新记录' }}
-      </button>
+      <div class="row">
+        <RouterLink class="chip" :to="{ name: 'evidence', query: { snapshot: snapshotId } }">Evidence tools</RouterLink>
+        <button class="ghost refresh-button" :disabled="loading || importing" @click="loadAll">
+          {{ loading ? 'Refreshing…' : 'Refresh' }}
+        </button>
+      </div>
     </header>
 
     <p v-if="error" class="alert alert-error" role="alert">{{ error }}</p>
@@ -180,10 +169,7 @@ onMounted(loadAll)
     <div class="overview-grid">
       <section class="surface snapshot" aria-labelledby="snapshot-heading">
         <header class="section-heading">
-          <h2 id="snapshot-heading">快照概览</h2>
-          <span v-if="current" class="snapshot-status" :class="{ active: isActive }">
-            {{ isActive ? '当前默认版本' : '历史版本' }}
-          </span>
+          <h2 id="snapshot-heading">Current snapshot</h2>
         </header>
 
         <template v-if="current">
@@ -192,70 +178,68 @@ onMounted(loadAll)
               <time :datetime="current.snapshot_date">{{ current.snapshot_date }}</time>
               <p class="snapshot-source">{{ sourceLabel }}</p>
             </div>
-            <label class="field snapshot-picker">
-              <span>查看版本</span>
-              <select ref="snapshotPicker" v-model="selected" aria-label="数据版本" @change="onSelect">
-                <option v-for="item in snapshots" :key="item.id" :value="item.id">{{ item.id }}</option>
-              </select>
-            </label>
           </div>
 
-          <dl v-if="kpis.length" class="snapshot-kpis" aria-label="快照覆盖情况">
+          <dl v-if="kpis.length" class="snapshot-kpis" aria-label="Snapshot coverage">
             <div v-for="kpi in kpis" :key="kpi.label"><dt>{{ kpi.label }}</dt><dd>{{ formatNumber(kpi.value) }}</dd></div>
           </dl>
-          <p v-else-if="detailLoading" class="kpi-placeholder" role="status">正在读取快照统计…</p>
+          <p v-else-if="detailLoading" class="kpi-placeholder" role="status">Loading snapshot statistics…</p>
           <details class="provenance">
-            <summary>来源与校验</summary>
+            <summary>Provenance and integrity</summary>
             <p v-if="current.scope_note" class="note">{{ current.scope_note }}</p>
             <dl class="snapshot-meta">
-              <div><dt>导入规则</dt><dd><code>{{ current.rule_version }}</code></dd></div>
+              <div><dt>Snapshot ID</dt><dd><code>{{ current.id }}</code></dd></div>
+              <div><dt>Import rules</dt><dd><code>{{ current.rule_version }}</code></dd></div>
               <div v-if="revision">
-                <dt>上游提交</dt><dd>
+                <dt>Source commit</dt><dd>
                   <a :href="'https://huggingface.co/datasets/cfahlgren1/hub-stats/blob/' + revision + '/models.parquet'"
                     target="_blank" rel="noopener noreferrer" :title="revision">{{ revision.slice(0, 12) }} ↗</a>
                 </dd>
               </div>
-              <div v-if="current.input_hash"><dt>文件 SHA-256</dt><dd><code>{{ current.input_hash }}</code></dd></div>
+              <div v-if="current.input_hash"><dt>File SHA-256</dt><dd><code>{{ current.input_hash }}</code></dd></div>
             </dl>
           </details>
         </template>
-        <p v-else class="note">{{ loading ? '正在读取版本…' : '还没有快照，可以先同步或导入样例。' }}</p>
+        <p v-else class="note">{{ loading ? 'Loading snapshots…' : 'No snapshots available. Import the demo or sync a source.' }}</p>
       </section>
 
       <section class="surface sync" aria-labelledby="sync-heading">
-        <header class="section-heading"><h2 id="sync-heading">同步与导入</h2></header>
+        <header class="section-heading"><h2 id="sync-heading">Data import</h2></header>
         <form class="sync-form" @submit.prevent="runImport">
           <label class="field">
-            <span>数据来源</span>
+            <span>Data source</span>
             <select v-model="source" :disabled="importing">
               <option value="hubstats-online">Hugging Face · hub-stats</option>
-              <option value="hubstats">本地 · models.parquet</option>
-              <option value="fixtures">本地 · 开发样例</option>
-              <option value="modeltree">本地 · Model Family Tree</option>
+              <option value="hubstats">Local · models.parquet</option>
+              <option value="fixtures">Local · Demo dataset</option>
+              <option value="modeltree">Local · Model Family Tree</option>
             </select>
           </label>
           <label v-if="source !== 'fixtures'" class="field">
-            <span>{{ source === 'modeltree' ? '上游模型上限' : '模型上限' }}</span>
-            <input v-model.number="limit" :disabled="importing" type="number" :min="source === 'modeltree' ? 1 : 0"
-              step="1" placeholder="20,000" />
+            <span>Import scope</span>
+            <select v-model="modelLimit" :disabled="importing" aria-describedby="import-scope-note">
+              <option v-for="scope in scopes" :key="scope.limit" :value="scope.limit">{{ scope.label }}</option>
+            </select>
           </label>
-          <p v-if="source.startsWith('hubstats')" class="note sync-note">
-            按下载量选取模型，并收录直接上游。输入 0 导入全量。
-            <template v-if="source === 'hubstats-online'">首次下载或版本更新时约 1.8 GB。</template>
+          <p v-if="source !== 'fixtures'" id="import-scope-note" class="note sync-note">
+            <template v-if="modelTree">Up to {{ formatNumber(modelLimit) }} parent models and their sampled descendants.</template>
+            <template v-else-if="modelLimit">The {{ formatNumber(modelLimit) }} most downloaded models and their known direct parents.</template>
+            <template v-else>All models in the source.</template>
+            <span v-if="source === 'hubstats-online'" class="download-note">A new download is approximately 1.8 GB.</span>
           </p>
           <button class="sync-button" type="submit" :disabled="importing || loading">
-            {{ importing ? '处理中…' : source === 'hubstats-online' ? '同步最新快照' : '开始导入' }}
+            {{ importing ? 'Importing…' : source === 'hubstats-online' ? 'Sync latest snapshot' : 'Import' }}
           </button>
         </form>
-        <p v-if="importing" class="note sync-progress" role="status">正在导入，完成后会刷新快照和记录。</p>
+        <p v-if="importing" class="note sync-progress" role="status">Import in progress.</p>
       </section>
     </div>
 
     <div class="coverage-grid" :aria-busy="detailLoading">
       <section class="surface" aria-labelledby="relation-heading">
         <header class="section-heading">
-          <h2 id="relation-heading">声明关系构成</h2>
-          <span v-if="stats" class="section-total">{{ formatNumber(stats.relation_count) }} 条</span>
+          <h2 id="relation-heading">Declared edge types</h2>
+          <span v-if="stats" class="section-total">{{ formatNumber(stats.relation_count) }} edges</span>
         </header>
         <template v-if="typeRows.length">
           <div class="relation-stack" aria-hidden="true">
@@ -264,23 +248,23 @@ onMounted(loadAll)
           <ul class="relation-legend">
             <li v-for="row in typeRows" :key="row.type">
               <span class="swatch" :class="'relation-' + row.type"></span>
-              <span>{{ relationLabels[row.type] ?? row.type }}</span>
+              <span>{{ relationLabels[row.type] }}</span>
               <span class="figure">{{ formatNumber(row.count) }}</span>
               <span class="figure share">{{ row.percent.toFixed(1) }}%</span>
             </li>
           </ul>
         </template>
-        <p v-else class="note">{{ detailLoading ? '正在读取…' : '暂无声明关系。' }}</p>
+        <p v-else class="note">{{ detailLoading ? 'Loading…' : 'No declared edges.' }}</p>
       </section>
 
       <section class="surface" aria-labelledby="dataset-heading">
         <header class="section-heading">
-          <h2 id="dataset-heading">关联最多的数据集</h2>
-          <span v-if="datasets.length" class="section-total">前 {{ datasets.length }} 项</span>
+          <h2 id="dataset-heading">Most linked datasets</h2>
+          <span v-if="datasets.length" class="section-total">Top {{ datasets.length }}</span>
         </header>
-        <p v-if="!datasets.length" class="note">{{ detailLoading ? '正在读取…' : '当前快照暂无模型卡数据集声明。' }}</p>
+        <p v-if="!datasets.length" class="note">{{ detailLoading ? 'Loading…' : 'No dataset declarations in this snapshot.' }}</p>
         <table v-else class="dataset-table">
-          <thead><tr><th scope="col">数据集</th><th scope="col" class="num">关联模型数</th></tr></thead>
+          <thead><tr><th scope="col">Dataset</th><th scope="col" class="num">Linked models</th></tr></thead>
           <tbody>
             <tr v-for="item in datasets" :key="item.dataset_id">
               <td>
@@ -294,31 +278,14 @@ onMounted(loadAll)
       </section>
     </div>
 
-    <section class="surface history" aria-labelledby="history-heading">
-      <header class="section-heading"><h2 id="history-heading">导入记录</h2></header>
-      <p v-if="!imports.length" class="note">{{ loading ? '正在读取记录…' : '还没有导入记录。' }}</p>
-      <div v-else class="history-scroll" tabindex="0" role="region" aria-label="导入记录表">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">导入时间（北京时间）</th><th scope="col">数据版本</th><th scope="col">来源</th>
-              <th scope="col" class="num">模型</th><th scope="col" class="num">关系</th>
-              <th scope="col" class="num">数据集关联</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="item in imports" :key="item.id" :class="{ 'selected-version': selected === item.snapshot_id }">
-              <td class="import-time">{{ formatDate(item.created_at) }}</td>
-              <td><button type="button" class="version-link" @click="inspectHistory(item.snapshot_id)">{{ item.snapshot_id }}</button></td>
-              <td>{{ item.source === 'hubstats' ? 'hub-stats' : (otherSources[item.source] ?? item.source) }}</td>
-              <td class="num">{{ formatNumber(item.model_count) }}</td>
-              <td class="num">{{ formatNumber(item.relation_count) }}</td>
-              <td class="num">{{ formatNumber(item.dataset_link_count) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
+    <details class="surface source-credits">
+      <summary>Data source and project credits</summary>
+      <ul>
+        <li><a href="https://huggingface.co/datasets/cfahlgren1/hub-stats" target="_blank" rel="noreferrer">hub-stats</a> (Apache-2.0)</li>
+        <li><a href="https://github.com/h9-tec/model-family-tree" target="_blank" rel="noreferrer">model-family-tree</a> (MIT)</li>
+        <li><a href="https://huggingface.co/spaces/EQTYLab/lineage-explorer" target="_blank" rel="noreferrer">EQTY Lab Lineage Explorer</a> (Apache-2.0)</li>
+      </ul>
+    </details>
   </section>
 </template>
 
@@ -326,28 +293,29 @@ onMounted(loadAll)
 .data-workspace { --surface-padding: clamp(14px, 2vw, 24px); display: grid; gap: 16px; }
 .workspace-heading, .section-heading { display: flex; align-items: center; justify-content: space-between; gap: .65rem; }
 .workspace-heading { align-items: end; padding: .35rem 0 .5rem; }
-.workspace-heading h1 { margin: 0; font-size: clamp(1.8rem, 4vw, 2.6rem); letter-spacing: -.045em; }
+.workspace-heading h1 { margin: 0; }
 .workspace-heading p { color: var(--muted); margin: .4rem 0 0; }
 .refresh-button { flex: none; }
 .overview-grid, .coverage-grid { display: grid; gap: 16px; align-items: start; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .overview-grid { align-items: stretch; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); }
 .surface {
-  min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--bg);
+  min-width: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg);
   padding: var(--surface-padding);
 }
 .section-heading { margin: 0 0 .85rem; }
 .section-heading h2 { color: var(--fg); font-size: 1rem; letter-spacing: -.015em; margin: 0; }
 .snapshot { background: var(--card); }
-.snapshot-status { border: 1px solid var(--line); border-radius: 999px; padding: .16rem .55rem; color: var(--muted); font-size: .75rem; white-space: nowrap; }
-.snapshot-status.active { border-color: var(--ok-line); background: var(--ok-bg); color: var(--ok); }
+.source-credits { font-size: .86rem; }
+.source-credits ul { margin-bottom: 0; }
+
+
 .snapshot-summary { display: flex; align-items: flex-end; gap: 1rem; justify-content: space-between; flex-wrap: wrap; }
 .snapshot-summary time { font: 650 clamp(1.55rem, 3.2vw, 2.35rem)/1.15 var(--mono); letter-spacing: -.055em; }
 .snapshot-source { color: var(--muted); font-size: .82rem; margin: .38rem 0 0; }
 .field { display: grid; gap: .28rem; min-width: 0; }
 .field > span, .snapshot-meta dt { color: var(--muted); font-size: .78rem; }
 .field input, .field select { width: 100%; min-width: 0; }
-.snapshot-picker { flex: 1 1 170px; max-width: 305px; }
-.snapshot-picker select { font-family: var(--mono); font-size: .79rem; }
+
 .snapshot-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 1rem 0 .8rem; border-block: 1px solid var(--line); }
 .snapshot-kpis > div { padding: .68rem .62rem; }
 .snapshot-kpis > div:first-child { padding-inline-start: 0; }
@@ -360,9 +328,10 @@ onMounted(loadAll)
 .snapshot-meta { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin: .7rem 0 0; }
 .snapshot-meta dd { margin: .1rem 0 0; font-size: .8rem; overflow-wrap: anywhere; }
 .sync { border-top: 2px solid var(--accent); }
-.sync-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 7rem); gap: .7rem; align-items: end; }
+.sync-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(8rem, .65fr); gap: .7rem; align-items: end; }
 .sync-form .field:only-of-type { grid-column: 1 / -1; }
 .sync-note { grid-column: 1 / -1; margin: 0; }
+.download-note { display: block; }
 .sync-button {
   grid-column: 1 / -1; border-color: var(--accent-ink); background: var(--accent-ink); color: var(--bg);
   min-height: 38px; font-weight: 650;
@@ -384,21 +353,21 @@ onMounted(loadAll)
 .dataset-table { table-layout: fixed; }
 .dataset-table th:last-child { width: 6.5rem; }
 .dataset-table td:first-child { font-family: var(--mono); font-size: .79rem; overflow-wrap: anywhere; }
-.dataset-table td, .history td { padding-block: .49rem; }
-.dataset-table tbody tr:last-child td, .history tbody tr:last-child td { border-bottom: 0; }
-.history-scroll { overflow-x: auto; }
-.history table { min-width: 650px; }
-.history .selected-version { background: color-mix(in srgb, var(--accent) 7%, var(--bg)); }
-.import-time { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.version-link { border: 0; padding: 0; background: transparent; color: var(--accent-ink); font: .79rem var(--mono); text-align: left; overflow-wrap: anywhere; }
-.version-link:hover { text-decoration: underline; }
+.dataset-table td { padding-block: .49rem; }
+.dataset-table tbody tr:last-child td { border-bottom: 0; }
+
+
+
+
+
+
 @media (max-width: 870px) {
   .overview-grid, .coverage-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 470px) {
   .workspace-heading { align-items: start; }
   .workspace-heading p { font-size: .84rem; }
-  .snapshot-picker { max-width: 100%; }
+
   .snapshot-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .snapshot-kpis > div:nth-child(3) { border-inline-start: 0; padding-inline-start: 0; }
   .snapshot-kpis > div:nth-child(n+3) { border-top: 1px solid var(--line); }

@@ -44,7 +44,7 @@
 ### GET /api/meta
 
 ```json
-{ "max_page_size": 100, "max_depth": 2, "default_graph_nodes": 100,
+{ "max_page_size": 100, "max_depth": 5, "default_graph_nodes": 100,
   "max_graph_nodes": 200, "rule_version": "rules-v2",
   "relation_types": ["finetune", "adapter", "quantized", "merge", "unknown"] }
 ```
@@ -99,6 +99,7 @@
 
 - `page_size` 上限 100；`page` 从 1 开始。
 - 排序：`downloads` 倒序，空值排最后。
+- `sort=relevance` 优先精确命中。对不带组织名的关键词，模型名匹配优先于仅组织名匹配，模型名的开头与中间匹配交叉展示，同类结果分散到不同组织。
 
 `ItemList<ModelSummary>`：
 
@@ -128,7 +129,7 @@
 | `model_id` | 必填 | 根节点 |
 | `snapshot_id` | 最新 | |
 | `direction` | `both` | `upstream` / `downstream` / `both` |
-| `depth` | 1 | 1–2，超过返回 400 |
+| `depth` | 1 | 1–5，超出范围返回 400 |
 | `relation_type` | 全部 | 五种之一，非法返回 400 |
 | `limit` | 100 | 1–200 |
 

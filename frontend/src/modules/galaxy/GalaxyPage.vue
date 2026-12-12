@@ -1,26 +1,26 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 
-import { ApiError, api, errorText } from '@/shared/api'
-import type { ItemList, Snapshot } from '@/shared/types'
+import { ApiError, errorText } from '@/shared/api'
+import { formatNumber } from '@/shared/format'
+import { useActiveSnapshotId } from '@/shared/snapshots'
+import { theme } from '@/shared/theme'
 
 import {
-  fetchClusters, fetchGalaxy, fetchPoint, fetchPositions, POINT_STYLES, searchGalaxy,
+  clusterLabel, fetchClusters, fetchGalaxy, fetchPoint, fetchPositions, POINT_STYLES, searchGalaxy,
   type GalaxyCluster, type GalaxyMeta, type GalaxyPoint, type PointKind,
 } from './api'
 import { createRenderer } from './renderer'
+import { mapPalette } from './palette'
 
 const route = useRoute()
-const router = useRouter()
-const snapshots = ref<Snapshot[]>([])
-const snapshotId = computed({
-  get: () => typeof route.query.snapshot === 'string' ? route.query.snapshot : snapshots.value[0]?.id ?? '',
-  set: (snapshot: string) => { void router.replace({ name: 'galaxy', query: { snapshot } }) },
-})
+const snapshotId = useActiveSnapshotId()
+const linkedModel = computed(() => route.name === 'galaxy' && typeof route.query.model === 'string' ? route.query.model : '')
 const canvas = ref<HTMLCanvasElement>()
 const overlay = ref<HTMLCanvasElement>()
 const meta = ref<GalaxyMeta>()
+const mapReady = ref<GalaxyMeta>()
 const clusters = ref<GalaxyCluster[]>([])
 const clusterName = ref('')
 const pointKind = ref<PointKind | ''>('')
@@ -29,11 +29,10 @@ const hasFilter = computed(() => !!(clusterName.value || pointKind.value))
 const selected = ref<GalaxyPoint>()
 const query = ref('')
 const results = ref<GalaxyPoint[] | null>(null)
-const loading = ref(true)
+const loading = ref(false)
 const searching = ref(false)
 const loadError = ref('')
 const actionError = ref('')
-const missing = ref(false)
 const reload = ref(0)
 const dragging = ref(false)
 const tooltip = ref<{ modelId: string; x: number; y: number }>()
@@ -45,26 +44,13 @@ let hoverTimer: number | undefined
 const pointCache = new Map<number, GalaxyPoint>()
 let pointer: { id: number; x: number; y: number } | null = null
 
-onMounted(async () => {
-  try {
-    const { items } = await api<ItemList<Snapshot>>('/api/snapshots')
-    snapshots.value = items
-    if (!items.length && !snapshotId.value) {
-      loading.value = false
-      loadError.value = '暂无快照，请先在数据管理中导入模型数据。'
-    }
-  } catch (error) {
-    loading.value = false
-    loadError.value = errorText(error)
-  }
-})
-
 watch([snapshotId, reload], async ([id], _, cleanup) => {
   if (!id) return
   const request = new AbortController()
   cleanup(() => request.abort())
   renderer?.destroy()
   renderer = undefined
+  mapReady.value = undefined
   clearHover()
   pointCache.clear()
   pointer = null
@@ -72,7 +58,6 @@ watch([snapshotId, reload], async ([id], _, cleanup) => {
   action++
   loading.value = true
   searching.value = false
-  missing.value = false
   meta.value = selected.value = undefined
   clusters.value = []
   clusterName.value = pointKind.value = ''
@@ -92,11 +77,11 @@ watch([snapshotId, reload], async ([id], _, cleanup) => {
     visibleCount.value = info.n
     await nextTick()
     if (!request.signal.aborted && canvas.value && overlay.value) {
-      renderer = createRenderer(canvas.value, overlay.value, info, data)
+      renderer = createRenderer(canvas.value, overlay.value, info, data, theme.value)
+      mapReady.value = info
     }
   } catch (error) {
     if (request.signal.aborted) return
-    missing.value = error instanceof ApiError && error.code === 'data_not_ready'
     loadError.value = errorText(error)
   } finally {
     if (!request.signal.aborted) loading.value = false
@@ -108,6 +93,8 @@ onBeforeUnmount(() => {
   clearHover()
   renderer?.destroy()
 })
+
+watch(theme, next => renderer?.setTheme(next))
 
 watch([clusterName, pointKind], ([group, kind]) => {
   action++
@@ -131,6 +118,43 @@ function select(point?: GalaxyPoint, focus = false) {
   renderer?.select(point?.point_index ?? null)
   if (point && focus) renderer?.focus(point.point_index)
 }
+
+watch([linkedModel, mapReady], async ([modelId, info], [previousModel], onCleanup) => {
+  if (!modelId) {
+    if (previousModel && route.name === 'galaxy') {
+      action++
+      searching.value = false
+      actionError.value = ''
+      query.value = ''
+      select()
+    }
+    return
+  }
+  query.value = modelId
+  if (!info) return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  resetFilters()
+  await nextTick()
+  if (controller.signal.aborted) return
+  const request = ++action
+  searching.value = true
+  actionError.value = ''
+  results.value = null
+  select()
+  try {
+    const point = await fetchPoint(info, modelId, controller.signal)
+    if (request !== action || controller.signal.aborted) return
+    pointCache.set(point.point_index, point)
+    select(point, true)
+  } catch (err) {
+    if (request !== action || controller.signal.aborted) return
+    actionError.value = err instanceof ApiError && err.code === 'not_found'
+      ? `${modelId} is outside this snapshot’s map layout.` : errorText(err)
+  } finally {
+    if (request === action && !controller.signal.aborted) searching.value = false
+  }
+}, { immediate: true })
 
 function choose(point: GalaxyPoint) {
   action++
@@ -263,20 +287,15 @@ function fitAll() { clearHover(); renderer?.fit() }
   <section class="galaxy-page">
     <div class="page-head galaxy-head">
       <div>
-        <h1>模型星系</h1>
-        <p class="lede">按家族查看模型谱系。点选模型可打开同快照的局部图。</p>
+        <h1>Ecosystem Map</h1>
+        <p class="lede">Explore the declared lineage graph by model family.</p>
       </div>
-      <label class="snapshot-field">数据快照
-        <select v-model="snapshotId" :disabled="!snapshots.length">
-          <option v-for="snapshot in snapshots" :key="snapshot.id" :value="snapshot.id">{{ snapshot.id }}</option>
-        </select>
-      </label>
     </div>
 
     <div class="galaxy-layout">
-      <div class="map">
+      <div class="map" :style="{ backgroundColor: mapPalette[theme].background }">
         <div v-show="meta?.n" class="stage">
-          <canvas ref="canvas" aria-label="模型谱系点云" role="img" :class="{ dragging }"
+          <canvas ref="canvas" aria-label="Declared model lineage map" role="img" :class="{ dragging }"
             @pointerdown="startDrag" @pointermove="move" @pointerup="endDrag"
             @pointercancel="endDrag" @lostpointercapture="endDrag" @pointerleave="clearHover" @wheel="wheel" />
           <canvas ref="overlay" class="map-labels" aria-hidden="true" />
@@ -285,70 +304,70 @@ function fitAll() { clearHover(); renderer?.fit() }
           </div>
         </div>
         <div v-if="loading || loadError || !meta?.n" class="map-state">
-          <p v-if="loading" role="status">正在读取点云…</p>
+          <p v-if="loading" role="status">Loading layout…</p>
           <template v-else-if="loadError">
             <p role="alert">{{ loadError }}</p>
-            <code v-if="missing">python -m scripts.build_galaxy --snapshot &lt;快照 ID&gt;</code>
-            <p v-if="missing" class="small">在 backend 目录生成后，重新加载此快照。</p>
-            <button v-if="snapshotId" class="ghost" @click="reload++">重新加载</button>
+            <div class="row">
+              <button v-if="snapshotId" class="ghost" @click="reload++">Reload</button>
+            </div>
           </template>
-          <p v-else>此快照没有可展示的声明关系。</p>
+          <p v-else>{{ snapshotId ? "No declared edges to display." : "No active snapshot. Import a dataset to continue." }}</p>
         </div>
         <div v-if="meta?.n && !loadError" class="row map-zoom">
-          <button type="button" aria-label="放大" @click="scaleBy(1.35)">+</button>
-          <button type="button" aria-label="缩小" @click="scaleBy(1 / 1.35)">−</button>
-          <button type="button" @click="fitAll">全图</button>
+          <button type="button" aria-label="Zoom in" @click="scaleBy(1.35)">+</button>
+          <button type="button" aria-label="Zoom out" @click="scaleBy(1 / 1.35)">−</button>
+          <button type="button" @click="fitAll">Fit map</button>
         </div>
-        <p v-if="hasFilter && !visibleCount && !loadError" class="map-empty" role="status">当前筛选下没有可显示的模型。</p>
+        <p v-if="hasFilter && !visibleCount && !loadError" class="map-empty" role="status">No models match these filters.</p>
       </div>
 
       <aside class="galaxy-sidebar">
         <div class="galaxy-stats" v-if="meta">
-          <strong>{{ meta.n.toLocaleString() }} 个模型</strong>
-          <div class="small muted">{{ meta.family_count.toLocaleString() }} 个分组 · 声明图 · {{ meta.snapshot_date }}</div>
-          <div v-if="hasFilter" class="small" role="status">当前显示 {{ visibleCount.toLocaleString() }} / {{ meta.n.toLocaleString() }} 个点</div>
-          <p v-if="meta.n < meta.connected_total" class="small muted">快照共 {{ meta.connected_total.toLocaleString() }} 个有关系的模型。大图优先展示下载量较高且保有连边的模型。</p>
+          <strong>{{ formatNumber(meta.n) }} models</strong>
+          <div class="small muted">{{ formatNumber(meta.family_count) }} clusters · Declared · {{ meta.snapshot_date }}</div>
+          <div v-if="hasFilter" class="small" role="status">Showing {{ formatNumber(visibleCount) }} of {{ formatNumber(meta.n) }} models</div>
+          <p v-if="meta.n < meta.connected_total" class="small muted">Showing {{ formatNumber(meta.n) }} of {{ formatNumber(meta.connected_total) }} connected models, prioritized by downloads.</p>
         </div>
         <div v-if="meta?.n && !loading" class="galaxy-filters">
-          <label for="galaxy-cluster">家族筛选</label>
+          <label for="galaxy-cluster">Model family</label>
           <select id="galaxy-cluster" v-model="clusterName">
-            <option value="">全部家族</option>
-            <option v-for="cluster in clusters" :key="cluster.name" :value="cluster.name">{{ cluster.name }}（{{ cluster.count.toLocaleString() }}）</option>
+            <option value="">All families</option>
+            <option v-for="cluster in clusters" :key="cluster.name" :value="cluster.name">{{ clusterLabel(cluster.name) }} ({{ formatNumber(cluster.count) }})</option>
           </select>
-          <div class="point-legend" role="group" aria-label="关系类型筛选">
-            <button type="button" :aria-pressed="!pointKind" @click="pointKind = ''">全部类型</button>
+          <div class="point-legend" role="group" aria-label="Filter by relation type">
+            <button type="button" :aria-pressed="!pointKind" @click="pointKind = ''">All types</button>
             <button v-for="style in POINT_STYLES" :key="style.kind" type="button"
               :aria-pressed="pointKind === style.kind" @click="pointKind = style.kind">
-              <span :style="{ backgroundColor: style.color }" aria-hidden="true" />{{ style.label }}
+              <span :style="{ backgroundColor: style.color[theme] }" aria-hidden="true" />{{ style.label }}
             </button>
           </div>
-          <button v-if="hasFilter" class="clear-filter ghost" type="button" @click="resetFilters">清除筛选</button>
+          <button v-if="hasFilter" class="clear-filter ghost" type="button" @click="resetFilters">Clear filters</button>
         </div>
         <form class="galaxy-search" @submit.prevent="search">
-          <label for="galaxy-search">搜索模型</label>
+          <label for="galaxy-search">Search models</label>
           <div class="row search-row">
-            <input id="galaxy-search" type="search" v-model="query" maxlength="200" placeholder="模型 ID 或关键词" :disabled="!meta?.n" />
-            <button :disabled="!meta?.n || !query.trim() || searching">搜索</button>
+            <input id="galaxy-search" type="search" v-model="query" maxlength="200" placeholder="Model ID or keyword" :disabled="!meta?.n" />
+            <button :disabled="!meta?.n || !query.trim() || searching">Search</button>
           </div>
         </form>
         <p v-if="actionError" class="small" role="alert">{{ actionError }}</p>
         <template v-if="results">
-          <p v-if="!results.length" class="small muted" role="status">当前筛选下没有匹配的模型。</p>
-          <ul v-else class="search-results" aria-label="模型搜索结果">
+          <p v-if="!results.length" class="small muted" role="status">No matching models.</p>
+          <ul v-else class="search-results" aria-label="Model search results">
             <li v-for="point in results" :key="point.point_index">
               <button class="ghost" @click="choose(point)">{{ point.model_id }}</button>
             </li>
           </ul>
         </template>
         <article v-if="selected && meta" class="point-card" aria-live="polite">
-          <h2>选中模型</h2>
+          <h2>Selected model</h2>
           <strong>{{ selected.model_id }}</strong>
-          <p class="small muted">{{ label(selected.kind) }} · {{ selected.cluster }}</p>
+          <p class="small muted">{{ label(selected.kind) }} · {{ clusterLabel(selected.cluster) }}</p>
           <dl>
-            <dt>下载量</dt><dd>{{ selected.downloads?.toLocaleString() ?? '—' }}</dd>
-            <dt>图内直接下游</dt><dd>{{ selected.direct_downstream.toLocaleString() }}</dd>
+            <dt>Downloads</dt><dd>{{ formatNumber(selected.downloads) }}</dd>
+            <dt>Direct descendants in layout</dt><dd>{{ formatNumber(selected.direct_downstream) }}</dd>
           </dl>
-          <RouterLink :to="{ name: 'lineage', query: { model: selected.model_id, snapshot: meta.snapshot_id, view: 'declared' } }">打开局部谱系 →</RouterLink>
+          <RouterLink :to="{ name: 'lineage', query: { model: selected.model_id, snapshot: meta.snapshot_id, view: 'declared' } }">View lineage</RouterLink>
         </article>
       </aside>
     </div>
@@ -357,21 +376,19 @@ function fitAll() { clearHover(); renderer?.fit() }
 
 <style scoped>
 .galaxy-head { margin-bottom: 20px; align-items: end; }
-.snapshot-field { display: grid; gap: 5px; min-width: 0; max-width: 100%; font-size: 13px; }
-.snapshot-field select { width: 100%; }
 .galaxy-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, 290px); gap: 16px; }
-.map { position: relative; min-height: clamp(380px, 64vh, 840px); background: #070a12; border-radius: var(--radius); overflow: hidden; }
+.map { position: relative; min-height: clamp(380px, 64vh, 840px); border-radius: var(--radius); overflow: hidden; }
 .stage, canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 canvas { cursor: grab; touch-action: none; }
 canvas.dragging { cursor: grabbing; }
 .map-labels { pointer-events: none; }
-.point-tooltip, .map-empty { position: absolute; padding: 5px 9px; border: 1px solid #4b5a78; border-radius: var(--radius); background: #161f34; color: #edf1ff; font-size: 12px; }
+.point-tooltip, .map-empty { position: absolute; padding: 5px 9px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); color: var(--fg); font-size: 12px; }
 .point-tooltip { pointer-events: none; max-width: min(15rem, calc(100% - 16px)); overflow-wrap: anywhere; }
 .map-empty { top: 12px; left: 12px; margin: 0; }
-.map-state { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; padding: 18px; text-align: center; color: #edf1ff; }
+.map-state { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; padding: 18px; text-align: center; color: var(--fg); }
 .map-state code { max-width: 100%; overflow-wrap: anywhere; color: var(--fg); }
 .map-zoom { position: absolute; left: 12px; bottom: 12px; }
-.map-zoom button { color: #edf1ff; border-color: #4b5a78; background: #161f34; min-width: 36px; }
+.map-zoom button { color: var(--fg); border-color: var(--line); background: var(--bg); min-width: 36px; }
 .galaxy-sidebar { min-width: 0; display: flex; flex-direction: column; gap: 15px; }
 .galaxy-stats, .point-card { padding: 13px; border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
 .galaxy-stats strong { display: block; margin-bottom: 3px; }

@@ -13,6 +13,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from shared import graph_read
 from shared.db import connect
 
 _cache_lock = Lock()
@@ -97,12 +98,12 @@ def _rows(database: str, snapshot_id: str, snapshot_date: str, import_id: int) -
 
     conn = connect(Path(database))
     try:
-        edges = conn.execute("""
+        edges = conn.execute(f"""
             SELECT r.parent_id, r.child_id, r.relation_type, p.family, p.ghost, c.created
             FROM relations r
             LEFT JOIN models p ON p.snapshot_id = r.snapshot_id AND p.model_id = r.parent_id
             LEFT JOIN models c ON c.snapshot_id = r.snapshot_id AND c.model_id = r.child_id
-            WHERE r.snapshot_id = ? AND r.is_baseline = 1 AND r.parent_id <> r.child_id
+            WHERE r.snapshot_id = ? AND {graph_read.view_filter("declared", "r")} AND r.parent_id <> r.child_id
         """, (snapshot_id,))
         for parent, child, kind, family, ghost, created in edges:
             children[parent].add(child)

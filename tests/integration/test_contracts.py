@@ -13,7 +13,7 @@ def test_error_shape_is_stable(client):
 
 def test_meta_exposes_limits_and_relation_types(client):
     body = client.get("/api/meta").json()
-    assert body["max_depth"] == 2
+    assert body["max_depth"] == 5
     assert body["default_graph_nodes"] == 100
     assert body["max_page_size"] == 100
     assert body["relation_types"] == ["finetune", "adapter", "quantized", "merge", "unknown"]
