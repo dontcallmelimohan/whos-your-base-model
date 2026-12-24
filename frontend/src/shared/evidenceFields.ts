@@ -99,6 +99,15 @@ export const SAMPLE_SUPPORT: VerdictRecord = {
 }
 
 export interface VerificationResult {
+  llm?: {
+    model: string
+    status: string
+    http_status?: number
+    excerpts: number
+    rejected: number
+    hints: { parent_id: string; relation_type: string; quote: string; source_path: string;
+             locator: string; revision?: string | null; version_aligned: boolean }[]
+  }
   run_id: number
   snapshot_id: string
   model_id: string

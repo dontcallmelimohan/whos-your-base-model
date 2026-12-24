@@ -84,9 +84,13 @@ def list_imports(
 
 
 @router.get("/snapshots", response_model=ItemList[SnapshotOut])
-def list_snapshots(conn: sqlite3.Connection = Depends(get_conn)) -> ItemList[SnapshotOut]:
+def list_snapshots(history: bool = False, conn: sqlite3.Connection = Depends(get_conn)) -> ItemList[SnapshotOut]:
     snapshot_id = graph_read.default_snapshot_id(conn)
-    rows = [graph_read.get_snapshot(conn, snapshot_id)] if snapshot_id else []
+    if history:
+        rows = conn.execute("""SELECT * FROM snapshots ORDER BY (id = ?) DESC,
+                            snapshot_date DESC, created_at DESC, id""", (snapshot_id,))
+    else:
+        rows = [graph_read.get_snapshot(conn, snapshot_id)] if snapshot_id else []
     items = [
         SnapshotOut(
             id=row["id"],

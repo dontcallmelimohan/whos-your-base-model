@@ -3,7 +3,7 @@
 from pathlib import Path
 
 
-def prepare_tables(conn, path: Path, limit: int) -> None:
+def prepare_lineage(conn, path: Path, limit: int) -> None:
     conn.read_parquet(str(path)).create_view("hub_models")
     # 排除空 ID 和异常 ID。SQL 中所有输入来自 Parquet 而非动态拼接。
     conn.execute("""
@@ -51,6 +51,9 @@ def prepare_tables(conn, path: Path, limit: int) -> None:
         )
     """)
 
+
+def prepare_tables(conn, path: Path, limit: int) -> None:
+    prepare_lineage(conn, path, limit)
     if limit:
         conn.execute("""
             CREATE TEMP TABLE catalog_ids AS

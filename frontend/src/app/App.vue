@@ -7,7 +7,7 @@ import ThemeToggle from '@/shared/ThemeToggle.vue'
 import type { Health } from '@/shared/types'
 
 const route = useRoute()
-const lineageWorkspace = computed(() => route.name === 'lineage')
+const fullWindow = computed(() => route.name === 'lineage' || route.name === 'galaxy')
 const ecosystem = computed(() => route.meta.ecosystem === true)
 const ecosystemViews = [
   { name: 'catalog', label: 'Catalog' },
@@ -15,6 +15,8 @@ const ecosystemViews = [
   { name: 'trends', label: 'Trends' },
   { name: 'galaxy', label: 'Map' },
   { name: 'analysis', label: 'Analysis' },
+  { name: 'study', label: 'Study' },
+  { name: 'evidence', label: 'Evidence' },
   { name: 'data', label: 'Data' },
 ]
 const health = ref<Health | null>(null)
@@ -37,8 +39,8 @@ onMounted(refresh)
 </script>
 
 <template>
-  <div class="app" :class="{ 'app-viewport': lineageWorkspace }">
-    <header v-if="!lineageWorkspace" class="topbar">
+  <div class="app" :class="{ 'app-viewport': fullWindow }">
+    <header v-if="!fullWindow" class="topbar">
       <RouterLink class="brand" :to="{ name: 'home', query: snapshotQuery }" aria-label="Who Is Your Base Model? Home">
         Who Is Your Base Model?
       </RouterLink>
@@ -51,6 +53,7 @@ onMounted(refresh)
       <div class="status">
         <span v-if="offline" class="badge badge-danger" role="status">Server offline</span>
         <span v-else-if="health && !health.data_ready" class="badge badge-warn">No snapshots</span>
+        <span v-else-if="route.name === 'study'" class="badge">Fixed study · 2026-11-11</span>
         <RouterLink v-else-if="snapshotQuery.snapshot" class="badge snapshot-status-link"
           :to="{ name: 'data', query: snapshotQuery }" :title="snapshotQuery.snapshot">
           {{ snapshotQuery.snapshot }}
@@ -61,10 +64,10 @@ onMounted(refresh)
     </header>
 
     <main class="content" :class="{
-      'content-viewport': lineageWorkspace,
-      'content-wide': ecosystem,
+      'content-viewport': fullWindow,
+      'content-wide': ecosystem && !fullWindow,
     }">
-      <nav v-if="ecosystem" class="ecosystem-nav" aria-label="Ecosystem views">
+      <nav v-if="ecosystem && !fullWindow" class="ecosystem-nav" aria-label="Ecosystem views">
         <RouterLink v-for="view in ecosystemViews" :key="view.name" :to="{ name: view.name, query: snapshotQuery }">
           {{ view.label }}
         </RouterLink>

@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { errorText } from '@/shared/api'
 import ModelCombobox from '@/shared/ModelCombobox.vue'
 import { modelSearchTerm } from '@/shared/models'
 import { relationLabel } from '@/shared/relationLabels'
-import { verifyModel, localBatch, readVerification, latestVerification } from './api'
+import { deepSeekStatus, verifyModel, localBatch, readVerification, latestVerification } from './api'
 import { VERDICT_LABEL, INSUFFICIENT_REASON_LABEL, SOURCE_STATUS_LABEL, type VerificationResult } from '@/shared/evidenceFields'
 
 const props = defineProps<{ snapshot: string }>()
@@ -14,6 +14,16 @@ const route = useRoute()
 const model = ref('')
 const parent = ref('')
 const online = ref(true)
+const useLlm = ref(false)
+const provider = ref<{ configured: boolean; model: string }>()
+onMounted(async () => { provider.value = await deepSeekStatus().catch(() => undefined) })
+const llmMessages: Record<string, string> = {
+  no_excerpts: 'No eligible source passages. No request sent.',
+  not_configured: 'The server has no API key.',
+  http_error: 'DeepSeek declined the request.',
+  invalid_response: 'Could not validate the response.',
+  unavailable: 'Could not reach DeepSeek.',
+}
 const busy = ref(false)
 const message = ref('')
 const error = ref('')
@@ -62,7 +72,7 @@ async function execute(batch = false) {
       const summary = await localBatch(props.snapshot, batchLimit.value)
       if (ticket === generation) message.value = `Checked ${summary.scanned_models} models and found ${summary.created_candidates} new candidates.`
     } else {
-      const report = await verifyModel(modelSearchTerm(model.value), modelSearchTerm(parent.value), props.snapshot, online.value)
+      const report = await verifyModel(modelSearchTerm(model.value), modelSearchTerm(parent.value), props.snapshot, online.value, useLlm.value)
       if (ticket === generation) result.value = report
     }
     if (ticket === generation) emit('refresh')
@@ -78,7 +88,15 @@ function focusEvidence(id: string) { document.getElementById(id)?.scrollIntoView
       :snapshot-id="snapshot" placeholder="organization/model" required popup />
     <ModelCombobox v-model="parent" class="verify-model-field" label="Parent model ID (optional)"
       :snapshot-id="snapshot" placeholder="All declared parents" popup />
-    <label class="online"><input v-model="online" type="checkbox" /> Query Hugging Face if local sources are incomplete</label>
+    <div class="source-options">
+      <label class="online"><input v-model="online" type="checkbox" /> Look up missing sources on Hugging Face</label>
+      <label class="online"><input v-model="useLlm" type="checkbox" :disabled="!provider?.configured || busy" />
+        DeepSeek · find additional passages
+      </label>
+      <small class="muted">{{ provider?.configured
+        ? 'Sends the model ID and selected excerpts to DeepSeek. API charges may apply.'
+        : 'Set DEEPSEEK_API_KEY on the server to enable assisted search.' }}</small>
+    </div>
     <button :disabled="busy || !snapshot">{{ busy ? 'Checking sources…' : 'Verify' }}</button>
   </form>
   <details class="batch"><summary>Local batch verification</summary>
@@ -106,6 +124,22 @@ function focusEvidence(id: string) { document.getElementById(id)?.scrollIntoView
       <button class="ghost" v-for="id in d.evidence_ids" :key="id" @click="focusEvidence(id)">{{ id }}</button>
     </div>
     <RouterLink :to="{ name: 'lineage', query: { model: result.model_id, snapshot, view: 'completed' } }">View augmented graph</RouterLink>
+    <section v-if="result.llm" class="assisted">
+      <h3>DeepSeek · suggested passages</h3>
+      <small>{{ result.llm.model }} · {{ result.llm.excerpts }} excerpts · {{ result.llm.rejected }} discarded</small>
+      <p v-if="result.llm.status !== 'ok'" role="status">{{ llmMessages[result.llm.status] }}
+        {{ result.llm.http_status ? 'HTTP ' + result.llm.http_status : '' }} Rule results are unchanged.</p>
+      <p v-else-if="!result.llm.hints.length">No matching passages found.</p>
+      <p v-else>Quotes matched the source text. Suggested relationships require review and do not add edges.</p>
+      <div v-for="(hint,i) in result.llm.hints" :key="i" class="quote">
+        <strong>{{ hint.parent_id }}</strong> · {{ relationLabel(hint.relation_type) }}
+        <blockquote>{{ hint.quote }}</blockquote>
+        <small>{{ hint.locator }} · {{ hint.revision || 'Unknown version' }} ·
+          {{ hint.version_aligned ? 'Snapshot-aligned' : 'Revision mismatch' }}</small>
+        <a v-if="url(hint.source_path)" :href="url(hint.source_path)" target="_blank" rel="noopener">Open source ↗</a>
+        <small v-else>{{ hint.source_path }}</small>
+      </div>
+    </section>
     <h3>Source excerpts</h3>
     <div v-for="item in result.evidence" :key="item.id" :id="item.id" class="quote">
       <blockquote>{{ item.quote }}</blockquote><small>{{ item.id }} · {{ item.locator }} · {{ item.revision || 'Revision unknown' }} · {{ item.version_aligned ? 'Snapshot-aligned' : 'Revision mismatch' }}</small>
@@ -133,7 +167,9 @@ function focusEvidence(id: string) { document.getElementById(id)?.scrollIntoView
 .verify-form,.report header { display:flex; flex-wrap:wrap; align-items:end; gap:1rem; }
 .verify-model-field { flex:1 1 240px; }
 .online { display:flex; align-items:center; gap:.4rem; }
-.online input { width:auto; }
+.online input { width:auto; height:auto; }
+.source-options { display:grid; gap:.4rem; max-width:22rem; }
+.assisted { margin:1rem 0; padding:1rem; background:var(--card); border-left:3px solid var(--accent); }
 .batch,.report { margin:1rem 0; }
 .batch input { width:6em; }
 summary { cursor:pointer; }

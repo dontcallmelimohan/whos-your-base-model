@@ -62,3 +62,9 @@ SOFTWARE.
 
 - Vue 3（MIT）、Vue Router（MIT）、Vite（MIT）、TypeScript（Apache-2.0）。
 - 字体使用系统字体栈，不引入外部 CDN，保证断网可演示。
+
+## 6. 研究页和演示数据
+
+- [hfmlsoc/hub_weekly_snapshots](https://huggingface.co/datasets/hfmlsoc/hub_weekly_snapshots) 的 2026-11-11 模型周档案。数据卡标注 ODbL，用于跨账号声明关系统计与扩容验证。
+- [mmpr/open_model_evolution_data](https://huggingface.co/datasets/mmpr/open_model_evolution_data) 用于核对所选组织归属。固定版本数据卡未列明许可证。仓库仅收录研究汇总结果和复算程序。
+- [Model Biome](https://huggingface.co/datasets/modelbiome/ai_ecosystem_withmodelcards) 的固定分片用于版本化正文核验。保留原始路径和版本。以上原始 Parquet 文件均不进 Git。

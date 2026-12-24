@@ -29,9 +29,11 @@ export const postReview = (id: string, decision: ReviewDecision, note: string) =
     body: JSON.stringify({ decision, note: note || null }),
   })
 
-export const verifyModel = (model_id: string, parent_id: string, snapshot_id: string, online: boolean) =>
+export const deepSeekStatus = () => api<{ configured: boolean; model: string }>('/api/evidence/deepseek')
+
+export const verifyModel = (model_id: string, parent_id: string, snapshot_id: string, online: boolean, use_llm = false) =>
   api<VerificationResult>('/api/verifications', {
-    method: 'POST', body: JSON.stringify({ model_id, parent_id: parent_id || null, snapshot_id, online }),
+    method: 'POST', body: JSON.stringify({ model_id, parent_id: parent_id || null, snapshot_id, online, use_llm }),
   })
 
 export const readVerification = (id: string) => api<VerificationResult>(`/api/verifications/${encodeURIComponent(id)}`)

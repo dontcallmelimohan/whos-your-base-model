@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
 from modules.evidence.verification import batch, runs, service
+from modules.evidence.retrieval.deepseek import settings
 from shared.errors import not_found
 from shared import graph_read
 from shared.contracts import (
@@ -75,6 +76,12 @@ class VerificationQuery(BaseModel):
     parent_id: str | None = None
     relation_id: str | None = None
     online: bool = True
+    use_llm: bool = False
+
+
+@router.get("/evidence/deepseek")
+def deepseek_status():
+    return settings()
 
 
 class BatchQuery(BaseModel):

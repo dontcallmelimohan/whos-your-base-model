@@ -23,9 +23,9 @@ void main() {
     : vec4(2.0, 2.0, 0.0, 1.0);
   bool root = kind == 5.0;
   float base = root ? 3.2 : 0.9 + size / 255.0 * 1.7;
-  gl_PointSize = clamp(base * sqrt(zoom), root ? 3.2 : 1.7, root ? 26.0 : 14.0) * dpr;
+  gl_PointSize = clamp(base * sqrt(zoom), root ? 1.65 : 1.2, root ? 26.0 : 14.0) * dpr;
   color = colors[int(kind)];
-  opacity = root ? 1.0 : clamp(0.58 + 0.15 * log(1.0 + zoom), 0.58, 0.95);
+  opacity = root ? clamp(zoom + 0.5, 0.65, 1.0) : clamp(0.58 + 0.15 * log(1.0 + zoom), 0.58, 0.95);
 }`
 
 const FRAGMENT_SHADER = `#version 300 es
@@ -128,21 +128,26 @@ export function createRenderer(
       if (cluster && family.name !== cluster.name) continue
       const r = family.radius * scale
       const cx = family.x * scale + offsetX, cy = family.y * scale + offsetY
-      if (r < 19 || cx + r < 0 || cx - r > width || cy + r < 0 || cy - r > height) continue
+      if (r < 25 || cx + r < 0 || cx - r > width || cy + r < 0 || cy - r > height) continue
       ctx.beginPath()
       ctx.arc(cx, cy, r, 0, Math.PI * 2)
       ctx.strokeStyle = palette.clusterOutline
       ctx.stroke()
       const fontSize = Math.min(18, Math.max(11, r / 8))
-      ctx.font = `500 ${fontSize}px system-ui, sans-serif`
+      ctx.font = `600 ${fontSize}px system-ui, sans-serif`
       const name = clusterLabel(family.name)
       const halfWidth = (ctx.measureText(name).width + 8) / 2
-      const box = { left: cx - halfWidth, right: cx + halfWidth, top: cy - r - 4 - fontSize, bottom: cy - r - 4 }
-      if (box.top < 0 || labelsPlaced.some(label => box.left < label.right && box.right > label.left &&
+      const box = { left: cx - halfWidth, right: cx + halfWidth, top: cy - r - 8 - fontSize, bottom: cy - r - 2 }
+      if (box.top < 0 || box.bottom > height || box.left < 0 || box.right > width ||
+        labelsPlaced.some(label => box.left < label.right && box.right > label.left &&
         box.top < label.bottom && box.bottom > label.top)) continue
       labelsPlaced.push(box)
+      ctx.fillStyle = palette.background
+      ctx.beginPath()
+      ctx.roundRect(box.left, box.top, halfWidth * 2, box.bottom - box.top, 4)
+      ctx.fill()
       ctx.fillStyle = palette.clusterLabel
-      ctx.fillText(name, cx, box.bottom)
+      ctx.fillText(name, cx, box.bottom - 2)
     }
     if (selected !== null) {
       ctx.beginPath()

@@ -52,6 +52,12 @@ const router = createRouter({
       meta: { title: 'Ecosystem Analysis', owner: '1', ecosystem: true },
     },
     {
+      path: '/ecosystem/study',
+      name: 'study',
+      component: () => import('@/modules/analysis/StudyPage.vue'),
+      meta: { title: 'Model Reuse Study', ecosystem: true },
+    },
+    {
       path: '/ecosystem/rankings',
       name: 'rankings',
       component: CatalogPage,
@@ -69,14 +75,10 @@ const router = createRouter({
 
 router.beforeEach(async (to) => {
   const { snapshot_id: legacySnapshot, snapshot: requestedSnapshot, ...query } = to.query
-  const health = await fetchHealth().catch(() => null)
-  const activeSnapshot = health ? health.snapshot_id : requestedSnapshot ?? legacySnapshot
+  const requested = requestedSnapshot ?? legacySnapshot
+  const activeSnapshot = typeof requested === 'string' && requested
+    ? requested : (await fetchHealth().catch(() => null))?.snapshot_id
   if (activeSnapshot) query.snapshot = activeSnapshot
-  const priorSnapshot = requestedSnapshot ?? legacySnapshot
-  if (to.name === 'evidence' && priorSnapshot && priorSnapshot !== activeSnapshot) {
-    delete query.relation_id
-    delete query.run
-  }
   if (to.name === 'catalog' && (query.view === 'board' || query.view === 'trends')) {
     const { view, ...filters } = query
     return { name: view === 'board' ? 'rankings' : 'trends', query: filters, hash: to.hash, replace: true }

@@ -75,7 +75,7 @@
 
 ### GET /api/snapshots
 
-`ItemList<Snapshot>`，按默认快照顺序返回。样例靠后，同日期优先有上游提交 SHA 的快照。
+无参数返回当前默认快照或空列表。`?history=true` 返回全部已导入快照，默认快照置顶，其他按日期和导入时间倒序。前端优先保留链接中的显式快照 ID，页面切换无需写入数据库。
 
 ### GET /api/snapshots/{snapshot_id}/stats
 
@@ -178,9 +178,9 @@
 
 口径：
 
-- `hhi` = Σ (某上游直接下游数 ÷ 关系总数)²，`hhi_scaled` = hhi × 10000；
+- `hhi` = Σ (某上游去重直接下游数 ÷ 唯一上下游对数)²，`hhi_scaled` = hhi × 10000；
   越低越分散，10000 表示完全垄断；
-- `top10_share` = 前 10 上游的直接下游数之和 ÷ 关系总数；
+- `top10_share` = 前 10 上游的去重直接下游数之和 ÷ 唯一上下游对数；
 - `ghost_ratio` = 有下游但属性未收录的上游数 ÷ 全部上游数；
   导入子集时该值会偏高，页面需注明这是范围问题而非生态缺失；
 - `cyclic_node_count` 只统计**互相指向的二元环**，不做全图闭包（成本考虑）；
@@ -291,15 +291,15 @@ rank,model_id,family,direct,total,share_of_edges
 
 导出内容必须能凭注释行复算，不能只给数字。
 
-## 9. v5 待增接口（未冻结）
+## 9. 单模型与单边核验
 
-v5 要求「单模型核验 / 单条边核验」和「核验结论查询」，目前还没有对应接口。
-拟议形状（需四人同意后再写进契约与实现）：
+| 请求 | 说明 |
+|---|---|
+| `POST /api/verifications` | 请求体可传 `snapshot_id`，以及 `model_id` 和可选的 `parent_id`，也可以使用 `relation_id`。校验关系与模型和快照是否相符。 |
+| `GET /api/verifications?model_id=&snapshot_id=&parent_id=` | 最近一次匹配的核验，未找到时返回 null。 |
+| `GET /api/verifications/{run_id}` | 返回当次保存的完整报告。 |
+| `GET /api/relations/{relation_id}/verification?snapshot_id=` | 获取关系对应的最近判定报告。 |
+| `GET /api/evidence/deepseek` | 仅返回 `configured` 和 `model`。 |
+| `POST /api/verifications/batch` | 本地批量核验，接收 `snapshot_id` 和 `limit`，不会请求 DeepSeek。 |
 
-```text
-POST /api/verifications          body: { snapshot_id, model_id? , relation_id? }
-GET  /api/verifications?relation_id=&snapshot_id=
-```
-
-返回 `VerdictRecord`（字段见 `docs/EVIDENCE_HANDOFF.md` 第 3 节）。
-在定稿前，前端不要依赖这两个路径。
+单模型和单边请求分别通过 `online`（默认 true）和 `use_llm`（默认 false）控制 Hugging Face 检索和 DeepSeek 辅助检索。`llm.hints` 只记录与源文本匹配的建议，不改变关系状态。详见[证据交接](EVIDENCE_HANDOFF.md)。

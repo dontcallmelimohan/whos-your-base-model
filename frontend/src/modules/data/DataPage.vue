@@ -14,6 +14,7 @@ const emit = defineEmits<{ 'data-updated': [] }>()
 const route = useRoute()
 const router = useRouter()
 const current = ref<Snapshot>()
+const snapshots = ref<Snapshot[]>([])
 const snapshotId = useActiveSnapshotId()
 const stats = ref<SnapshotStats | null>(null)
 const datasets = ref<DatasetUsage[]>([])
@@ -29,6 +30,8 @@ const hubStatsScopes = [
   { label: 'Compact', limit: 5000 },
   { label: 'Standard', limit: 20000 },
   { label: 'Extended', limit: 50000 },
+  { label: 'Large · 500,000', limit: 500000 },
+  { label: 'Top 1,000,000', limit: 1000000 },
   { label: 'Full dataset', limit: 0 },
 ]
 const modelTreeScopes = [
@@ -47,11 +50,14 @@ const modelLimit = computed({
 let detailRequest = 0
 
 const revision = computed(() => current.value?.source.match(/^hubstats:([0-9a-f]{40})$/)?.[1])
+const weekly = computed(() => current.value?.input_hash === '0cda1d6f5ca95361cd79caf6fd539d37eb838a22fe1ee076b74dfd349284de77')
 const otherSources: Record<string, string> = {
   hubstats: 'Local Parquet', modeltree: 'Model Family Tree', fixtures: 'Demo dataset',
 }
 const sourceLabel = computed(() => {
   const value = current.value?.source ?? ''
+  if (weekly.value) return 'Hugging Face · weekly archive · 2026-11-11'
+  if (value.startsWith('modelbiome:')) return 'Model Biome · model cards'
   if (revision.value) return 'Hugging Face · hub-stats'
   if (value.startsWith('hubstats:')) return 'hub-stats · Local file'
   if (value.startsWith('modeltree')) return otherSources.modeltree
@@ -87,7 +93,8 @@ async function loadAll() {
   error.value = ''
   try {
     const list = await fetchSnapshots()
-    current.value = list.items[0]
+    snapshots.value = list.items
+    current.value = list.items.find(item => item.id === snapshotId.value) ?? list.items[0]
     const active = current.value?.id
     if (route.name === 'data' && active && active !== snapshotId.value) await selectSnapshot(active)
     await loadSnapshotDetail(active)
@@ -173,6 +180,11 @@ onMounted(loadAll)
         </header>
 
         <template v-if="current">
+          <select aria-label="Browse snapshot" style="width:100%; margin-bottom:12px"
+            :value="current.id" :disabled="loading || importing || snapshots.length < 2"
+            @change="selectSnapshot(($event.target as HTMLSelectElement).value)">
+            <option v-for="item in snapshots" :key="item.id" :value="item.id">{{ item.id }}</option>
+          </select>
           <div class="snapshot-summary">
             <div>
               <time :datetime="current.snapshot_date">{{ current.snapshot_date }}</time>

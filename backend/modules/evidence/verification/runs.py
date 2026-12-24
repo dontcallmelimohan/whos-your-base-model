@@ -38,7 +38,7 @@ def stored_report(raw: str) -> dict:
     return report
 
 
-def verify(conn, snapshot_id=None, model_id=None, parent_id=None, relation_id=None, online=False):
+def verify(conn, snapshot_id=None, model_id=None, parent_id=None, relation_id=None, online=False, use_llm=False):
     if relation_id:
         edge = conn.execute("SELECT * FROM relations WHERE id=?", (relation_id,)).fetchone()
         if not edge:
@@ -49,7 +49,7 @@ def verify(conn, snapshot_id=None, model_id=None, parent_id=None, relation_id=No
         snapshot_id, model_id, parent_id = edge["snapshot_id"], edge["child_id"], edge["parent_id"]
     if not model_id:
         raise invalid("Provide model_id or relation_id.")
-    result = retrieve(conn, snapshot_id, model_id, parent_id, online)
+    result = retrieve(conn, snapshot_id, model_id, parent_id, online, use_llm)
     if relation_id:
         result["relations"] = [d for d in result["relations"] if d["relation_id"] == relation_id]
     sid = result["snapshot_id"]

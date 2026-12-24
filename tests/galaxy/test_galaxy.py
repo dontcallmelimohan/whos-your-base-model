@@ -106,3 +106,22 @@ def test_sampling_prefers_connected_models_and_reports_scope(galaxy_client, monk
         "snapshot_id": "graph", "generation": meta["generation"], "q": "org/",
     })
     assert {point["model_id"] for point in search.json()["items"]} == {"org/base", "org/child"}
+
+
+def test_sampling_repairs_isolated_high_ranked_endpoints(galaxy_client, monkeypatch):
+    # Two disconnected stars whose high-ranking roots otherwise lose every neighbor.
+    with closing(connect()) as db, db:
+        for i in range(4):
+            db.execute("INSERT INTO models(snapshot_id,model_id,downloads) VALUES('graph',?,?)",
+                       (f"org/popular{i}", 10000-i))
+            db.execute("INSERT INTO relations(id,snapshot_id,parent_id,child_id) VALUES(?,'graph',?,?)",
+                       (f"edge{i}", f"org/popular{i}", f"org/rare{i}"))
+    monkeypatch.setattr(builder, "MAX_POINTS", 4)
+    meta = build("graph")
+    assert meta["n"] == 4
+    points = galaxy_client.get("/api/galaxy/search", params={
+        "snapshot_id": "graph", "generation": meta["generation"], "q": "org/",
+    }).json()["items"]
+    assert {point["model_id"] for point in points} == {
+        "org/popular0", "org/popular1", "org/rare0", "org/rare1",
+    }

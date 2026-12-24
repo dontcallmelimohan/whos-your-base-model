@@ -85,6 +85,9 @@ onMounted(load)
         <h1>Ecosystem Analysis</h1>
         <p class="lede">Concentration, model families, and evidence-supported graph changes.</p>
       </div>
+      <RouterLink class="chip" :to="{ name: 'study', query: { snapshot: snapshotId } }">
+        Compare China and US publisher panels →
+      </RouterLink>
     </header>
 
     <div v-if="error" class="alert alert-error">{{ error }}</div>

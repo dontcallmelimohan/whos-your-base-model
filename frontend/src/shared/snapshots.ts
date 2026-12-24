@@ -5,7 +5,7 @@ import { api } from './api'
 import type { Health, ItemList, Snapshot } from './types'
 
 export const fetchHealth = () => api<Health>('/api/health')
-export const fetchSnapshots = () => api<ItemList<Snapshot>>('/api/snapshots')
+export const fetchSnapshots = () => api<ItemList<Snapshot>>('/api/snapshots?history=true')
 
 export function useActiveSnapshotId() {
   const route = useRoute()

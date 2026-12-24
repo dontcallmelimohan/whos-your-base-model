@@ -155,3 +155,11 @@ v5 要求「单模型 / 单条边核验入口」和「核验结论查询」，�
 
 落地前先在群里过一遍，补进 `shared/contracts.py`、`shared/types.ts` 和
 `docs/CONTRACTS.md` 再写实现。
+
+## 可选的第三级证据检索
+
+`GET /api/evidence/deepseek` 只返回配置状态与模型名称。单次 `POST /api/verifications` 可传 `use_llm: true`，默认关闭，独立于 Hugging Face 补查参数 `online`。批量核验和普通检索不调用 DeepSeek。
+
+启用后核验报告增加 `llm` 字段，其中包括 `model`、`status`、`excerpts`、`rejected` 与 `hints`。系统只处理当前子模型的文档片段。候选必须能在指定编号的原始片段中逐字匹配，包含完整且有效的上游 ID。路径、行号与版本由本地来源提供。重查历史记录不会重新请求服务商。
+
+引用匹配只能说明这段文字存在。辅助提示与四类规则判定分开保存，不进入候选、许可判定、补边或差分计算。服务异常时只保留状态和可选的 HTTP 状态码，不保留上游响应正文。

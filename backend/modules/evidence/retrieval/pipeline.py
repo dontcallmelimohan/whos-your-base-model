@@ -8,7 +8,7 @@ import yaml
 from shared import graph_read
 from shared.db import connect
 from shared.errors import not_found, invalid
-from . import sources
+from . import deepseek, sources
 from .licenses import get_licenses
 from .rules import Claim, RULE_VERSION, claims_from, metadata, stable_id
 from ..verification.judge import judge
@@ -28,7 +28,7 @@ def parse(scan):
     return fields, claims
 
 
-def retrieve(conn, snapshot_id, model_id, parent_id=None, online=False):
+def retrieve(conn, snapshot_id, model_id, parent_id=None, online=False, use_llm=False):
     snapshot = graph_read.get_snapshot(conn, snapshot_id)
     sid = snapshot["id"]
     in_snapshot = graph_read.get_model(conn, sid, model_id) is not None
@@ -103,12 +103,16 @@ def retrieve(conn, snapshot_id, model_id, parent_id=None, online=False):
     if not filtered:
         ambiguous = any("based on" in d.text.lower() or "built on" in d.text.lower() for d in docs)
         reason = "unreachable" if unavailable else "ambiguous" if ambiguous else "not_found"
-    return dict(snapshot_id=sid, model_id=model_id, in_snapshot=in_snapshot, parent_id=parent_id, rule_version=RULE_VERSION,
+    result = dict(snapshot_id=sid, model_id=model_id, in_snapshot=in_snapshot, parent_id=parent_id, rule_version=RULE_VERSION,
                 checked=list(dict.fromkeys(scan.checked)), failures=[asdict(f) for f in scan.failures],
                 relations=filtered, evidence=list({e["id"]: e for e in evidence}.values()),
                 licenses=licenses, insufficient_reason=reason, parent_fields=[
                     {"fields": c["parent_fields"], "revision": c.get("revision")} for c in cards
                     if "parent_fields" in c])
+    if use_llm:
+        # Only child documents, never the license lookups appended to scan later.
+        result["llm"] = deepseek.suggest(model_id, docs, revisions, parent_id)
+    return result
 
 
 def main():
@@ -117,10 +121,11 @@ def main():
     parser.add_argument("--snapshot")
     parser.add_argument("--parent")
     parser.add_argument("--online", action="store_true")
+    parser.add_argument("--deepseek", action="store_true", help="Send selected excerpts to DeepSeek once")
     args = parser.parse_args()
     conn = connect()
     try:
-        print(json.dumps(retrieve(conn, args.snapshot, args.model, args.parent, args.online),
+        print(json.dumps(retrieve(conn, args.snapshot, args.model, args.parent, args.online, args.deepseek),
                          ensure_ascii=False, indent=2))
     finally:
         conn.close()

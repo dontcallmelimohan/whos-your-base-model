@@ -106,3 +106,7 @@ def test_sync_versions_are_reproducible(client, monkeypatch, tmp_path, remote_pa
     repeated = client.post("/api/hubstats/sync", json={"limit": 2}).json()
     assert repeated["updated"] is False
     assert client.get("/api/health").json()["snapshot_id"] == repeated["snapshot_id"]
+    history = client.get("/api/snapshots?history=true").json()
+    assert history["items"][0]["id"] == repeated["snapshot_id"]
+    assert sample["snapshot_id"] in {item["id"] for item in history["items"]}
+    assert client.get("/api/health").json()["snapshot_id"] == repeated["snapshot_id"]
