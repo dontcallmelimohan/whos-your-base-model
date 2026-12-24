@@ -180,4 +180,8 @@ npm --prefix frontend run build
 
 ## 数据与许可
 
-本项目源于北京航空航天大学《开源软件开发导论》课程实践。原始 Parquet 文件、SQLite 数据库与本地凭据不随仓库分发。第三方实现、数据来源与许可见[第三方声明](./THIRD_PARTY_NOTICES.md)。项目自身的代码许可证尚未确定。
+本项目源于北京航空航天大学《开源软件开发导论》课程实践。原始 Parquet 文件、SQLite 数据库与本地凭据不随仓库分发。第三方实现、数据来源与许可见[第三方声明](./THIRD_PARTY_NOTICES.md)。
+
+## GitHub 仓库与开源进展
+
+项目源码已在 [GitHub](https://github.com/dontcallmelimohan/whos-your-base-model) 公开。欢迎通过[终期演示分支](https://github.com/dontcallmelimohan/whos-your-base-model/tree/feat/galaxy#readme)查看完整实现，按[运行手册](./docs/OPERATIONS.md)启动平台，或按[研究报告](./docs/生态分析与扩容验证.md#七复算)复算结果。项目自身的开源许可证尚未确定。
