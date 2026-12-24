@@ -18,7 +18,7 @@ router = APIRouter(prefix="/api", tags=["retrieval"])
 
 @router.post("/extractions", response_model=ExtractionResult)
 def run_extraction(payload: ExtractionRequest) -> ExtractionResult:
-    """按规则扫本地模型卡，写入候选关系与证据片段（幂等）。"""
+    """Extract candidate relations and excerpts from local model cards. Repeated requests are idempotent."""
     result = extract.extract_candidates(payload.snapshot_id, payload.source)
     return ExtractionResult(**result)
 

@@ -5,17 +5,21 @@
  * 交互参考 EQTY Lab 的 Lineage Explorer（Apache-2.0）：左侧画布 + 右侧详情面板，
  * 但数据源不是它的 .eqtylab manifest，而是本项目 SQLite 里的 base_model 边。
  */
-import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 
 import { errorText } from '@/shared/api'
+import ModelCombobox from '@/shared/ModelCombobox.vue'
+import ThemeToggle from '@/shared/ThemeToggle.vue'
+import { fetchModels } from '@/shared/models'
+import { formatNumber } from '@/shared/format'
+import { relationLabel } from '@/shared/relationLabels'
 import { fetchMeta } from '@/shared/meta'
-import type { ModelSummary } from '@/shared/types'
 
 import DetailPanel from './DetailPanel.vue'
 import GraphCanvas from './GraphCanvas.vue'
 import {
-  fetchDownstream, fetchGraph, searchModels,
+  fetchDownstream, fetchGraph,
   type Direction, type DownstreamPage, type GraphEdge, type GraphElements, type GraphNode,
 } from './api'
 import { layoutGraph } from './layout'
@@ -26,7 +30,10 @@ interface OpenGraph extends GraphElements {
 }
 
 const route = useRoute()
+const router = useRouter()
 const root = ref('')
+const modelQuery = ref('')
+const modelSearch = ref<InstanceType<typeof ModelCombobox>>()
 const graph = ref<OpenGraph | null>(null)
 const snapshot = ref<string>()
 const downstream = ref<{ total: number; loaded: number; nextCursor: string | null } | null>(null)
@@ -38,22 +45,36 @@ let graphRequest = 0
 
 const direction = ref<Direction>('both')
 const depth = ref(1)
+const maxDepth = ref(1)
 const relationType = ref('')
 const view = ref<'declared' | 'completed'>('declared')
 
 const selectedNodeId = ref<string | null>(null)
 const selectedEdgeId = ref<string | null>(null)
+const inspecting = ref(false)
+const detailsOpen = ref(false)
+const displayMode = ref<'graph' | 'table'>('graph')
+const detailsWidth = ref(330)
+const resizing = ref(false)
+const MIN_DETAILS_WIDTH = 265
+const MAX_DETAILS_WIDTH = 480
+const DOWNSTREAM_PAGE_SIZE = 16
+let resizeStart: { pointerId: number; x: number; width: number } | null = null
 
-const query = ref('')
-const suggestions = ref<ModelSummary[]>([])
-const showSuggestions = ref(false)
-const typing = ref(false)
 const relationTypes = ref<string[]>([])
 const showAll = ref(false)
+const filtersOpen = ref(false)
+const filters = ref<HTMLElement>()
+const filterToggle = ref<HTMLButtonElement>()
 
 const layout = computed(() =>
-  graph.value ? layoutGraph(graph.value, downstream.value ? Infinity : showAll.value ? 24 : 8) : null,
+  graph.value ? layoutGraph(graph.value, downstream.value || showAll.value ? Infinity : 8) : null,
 )
+const graphSize = computed(() => {
+  const nodes = layout.value?.nodes.length ?? 0
+  const edges = layout.value?.edges.length ?? 0
+  return `${formatNumber(nodes)} ${nodes === 1 ? 'node' : 'nodes'} · ${formatNumber(edges)} ${edges === 1 ? 'edge' : 'edges'}`
+})
 const selectedNode = computed<GraphNode | null>(
   () => graph.value?.nodes.find((node) => node.id === selectedNodeId.value) ?? null,
 )
@@ -92,13 +113,10 @@ async function load(modelId = root.value) {
   loading.value = true
   loadingMore.value = false
   error.value = ''
-  typing.value = false
-  showSuggestions.value = false
   root.value = modelId
-  query.value = modelId
   try {
     if (layers === 1 && way !== 'upstream') {
-      const page = await fetchDownstream(filters)
+      const page = await fetchDownstream({ ...filters, page_size: DOWNSTREAM_PAGE_SIZE })
       if (request !== graphRequest) return
       const upstream = way === 'both'
         ? await fetchGraph({ ...filters, snapshot_id: page.snapshot_id, direction: 'upstream' })
@@ -122,8 +140,7 @@ async function load(modelId = root.value) {
     snapshot.value = graph.value?.snapshot_id
     pageAnchor.value = null
     showAll.value = false
-    selectedNodeId.value = modelId
-    selectedEdgeId.value = null
+    clearSelection()
   } catch (err) {
     if (request !== graphRequest) return
     error.value = errorText(err)
@@ -143,7 +160,9 @@ async function loadMore() {
   loadingMore.value = true
   error.value = ''
   try {
-    const page = await fetchDownstream({ ...graphFilters(base.root), snapshot_id: base.snapshot_id, after })
+    const page = await fetchDownstream({
+      ...graphFilters(base.root), snapshot_id: base.snapshot_id, after, page_size: DOWNSTREAM_PAGE_SIZE,
+    })
     if (request !== graphRequest) return
     pageAnchor.value = page.nodes[0]?.id ?? null
     appendDownstream(base, page)
@@ -154,54 +173,82 @@ async function loadMore() {
   }
 }
 
-let timer: number | undefined
-watch(query, (value) => {
-  window.clearTimeout(timer)
-  if (!value.trim() || !typing.value) {
-    suggestions.value = []
-    return
-  }
-  timer = window.setTimeout(async () => {
-    try {
-      const { items } = await searchModels(value.trim(), snapshot.value)
-      if (query.value === value && typing.value) {
-        suggestions.value = items
-        showSuggestions.value = true
-      }
-    } catch {
-      suggestions.value = []
-    }
-  }, 250)
-})
+function explore(model: string) {
+  const snapshotId = graph.value?.snapshot_id ?? snapshot.value
+  modelQuery.value = ''
+  if (model === root.value) return
+  router.push({
+    name: 'lineage',
+    query: { model, snapshot: snapshotId, view: view.value === 'completed' ? 'completed' : undefined },
+  })
+}
 
-function pick(model: ModelSummary) {
-  typing.value = false
-  showSuggestions.value = false
-  query.value = model.model_id
-  load(model.model_id)
+function closeFilters() {
+  if (!filtersOpen.value) return
+  filtersOpen.value = false
+  filterToggle.value?.focus()
+}
+
+function onOutsideFilters(event: PointerEvent) {
+  if (filtersOpen.value && !filters.value?.contains(event.target as Node)) filtersOpen.value = false
 }
 
 function onSelectNode(id: string) {
   selectedNodeId.value = id
   selectedEdgeId.value = null
+  inspecting.value = true
+  detailsOpen.value = true
 }
 
 function onSelectEdge(id: string) {
   selectedEdgeId.value = id
   selectedNodeId.value = null
+  inspecting.value = true
+  detailsOpen.value = true
+}
+
+function clearSelection() {
+  inspecting.value = false
+  selectedNodeId.value = graph.value?.root ?? null
+  selectedEdgeId.value = null
+}
+
+function setDetailsWidth(width: number) {
+  detailsWidth.value = Math.max(MIN_DETAILS_WIDTH, Math.min(MAX_DETAILS_WIDTH, width))
+}
+
+function startResize(event: PointerEvent) {
+  if (!event.isPrimary || event.button !== 0) return
+  resizeStart = { pointerId: event.pointerId, x: event.clientX, width: detailsWidth.value }
+  resizing.value = true
+  const separator = event.currentTarget as HTMLElement
+  separator.setPointerCapture(event.pointerId)
+}
+
+function resizeDetails(event: PointerEvent) {
+  if (!resizeStart || resizeStart.pointerId !== event.pointerId) return
+  setDetailsWidth(resizeStart.width + resizeStart.x - event.clientX)
+}
+
+function finishResize() {
+  resizeStart = null
+  resizing.value = false
 }
 
 onMounted(async () => {
+  document.addEventListener('pointerdown', onOutsideFilters, { capture: true })
   try {
     const meta = await fetchMeta()
+    maxDepth.value = meta.max_depth
     relationTypes.value = meta.relation_types
   } catch {
     relationTypes.value = ['finetune', 'adapter', 'quantized', 'merge', 'unknown']
   }
 })
+onBeforeUnmount(() => document.removeEventListener('pointerdown', onOutsideFilters, { capture: true }))
 
 watch(
-  [() => route.query.model, () => route.query.snapshot ?? route.query.snapshot_id, () => route.query.view],
+  [() => route.query.model, () => route.query.snapshot, () => route.query.view],
   async ([modelId, requestedSnapshot, requestedView]) => {
     if (route.name !== 'lineage') return
     view.value = requestedView === 'completed' ? 'completed' : 'declared'
@@ -218,10 +265,9 @@ watch(
     loading.value = false
     loadingMore.value = false
     root.value = ''
-    query.value = ''
     try {
-      const first = await searchModels('qwen2.5', snapshot.value)
-      if (request === graphRequest && first.items.length && !typing.value) {
+      const first = await fetchModels({ q: 'qwen2.5', snapshot_id: snapshot.value, page_size: 8 })
+      if (request === graphRequest && first.items.length) {
         await load(first.items[0].model_id)
       }
     } catch (err) {
@@ -235,116 +281,353 @@ defineExpose({ load })
 </script>
 
 <template>
-  <section>
-    <div class="page-head" style="margin-bottom: 20px">
-      <div>
-        <h1>供应链小图</h1>
-        <p class="lede">
-          围绕一个模型查看上下游。深度 1 支持分批展开直接下游。
-        </p>
+  <section class="lineage-workspace">
+    <header class="lineage-bar">
+      <RouterLink class="back-to-search" aria-label="Back to search"
+        :to="{ name: 'home', query: { snapshot } }">
+        <span aria-hidden="true">←</span> Search
+      </RouterLink>
+      <h1 class="model-title" :title="root">{{ root || 'Lineage' }}</h1>
+      <form class="lineage-search" role="search" @submit.prevent="modelSearch?.submitLookup()">
+        <ModelCombobox ref="modelSearch" v-model="modelQuery" :snapshot-id="snapshot"
+          label="Search models" placeholder="Search models" search popup @select="explore($event.model_id)" />
+      </form>
+      <div ref="filters" class="lineage-filters" @keydown.esc.stop="closeFilters">
+        <button ref="filterToggle" type="button" class="filter-toggle"
+          :aria-expanded="filtersOpen" aria-controls="lineage-filters" @click="filtersOpen = !filtersOpen">
+          Filters
+        </button>
+        <div id="lineage-filters" class="filter-fields" :class="{ expanded: filtersOpen }" role="group" aria-label="Lineage filters">
+          <select v-model="direction" aria-label="Lineage direction" @change="load()">
+            <option value="both">Both directions</option>
+            <option value="upstream">Ancestors</option>
+            <option value="downstream">Descendants</option>
+          </select>
+          <select v-model.number="depth" aria-label="Graph depth" @change="load()">
+            <option v-for="hop in maxDepth" :key="hop" :value="hop">
+              {{ hop }} {{ hop === 1 ? 'hop' : 'hops' }}
+            </option>
+          </select>
+          <select v-model="view" aria-label="Graph view" @change="load()">
+            <option value="declared">Declared</option>
+            <option value="completed">Augmented</option>
+          </select>
+          <select v-model="relationType" aria-label="Relation type" @change="load()">
+            <option value="">All relations</option>
+            <option v-for="type in relationTypes" :key="type" :value="type">{{ relationLabel(type) }}</option>
+          </select>
+        </div>
       </div>
-      <div class="search-wrap">
-        <input
-          v-model="query"
-          type="search"
-          aria-label="搜索模型"
-          placeholder="搜索模型，回车打开"
-          style="width: 280px"
-          @input="typing = true"
-          @focus="showSuggestions = typing && suggestions.length > 0"
-          @blur="((typing = false), (showSuggestions = false))"
-          @keydown.enter="load(query.trim() || root)"
+      <ThemeToggle class="lineage-theme-toggle" />
+    </header>
+
+    <div class="graph-workspace" :class="{ 'with-details': layout && detailsOpen, resizing }"
+      :style="{ '--inspector-width': detailsWidth + 'px' }">
+      <div v-if="!layout" class="graph-empty">
+        <template v-if="error">
+          <p role="alert">{{ error }}</p>
+          <button v-if="root" type="button" @click="load()">Retry</button>
+        </template>
+        <p v-else role="status">{{ loading ? 'Loading lineage…' : 'Search for a model to view its lineage.' }}</p>
+      </div>
+      <div v-else class="graph-main">
+        <div class="workspace-controls">
+          <div class="display-mode" role="group" aria-label="Lineage display">
+            <button type="button" :aria-pressed="displayMode === 'graph'" @click="displayMode = 'graph'">Graph</button>
+            <button type="button" :aria-pressed="displayMode === 'table'" @click="displayMode = 'table'">Table</button>
+          </div>
+          <button type="button" class="details-toggle" :aria-expanded="detailsOpen" aria-controls="lineage-details"
+            :aria-label="detailsOpen ? 'Hide details' : 'Show details'" @click="detailsOpen = !detailsOpen">
+            Details
+          </button>
+        </div>
+        <GraphCanvas
+          v-show="displayMode === 'graph'"
+          :layout="layout"
+          :root="graph?.root ?? root"
+          :page-anchor="pageAnchor"
+          :busy="loading"
+          :selected-id="selectedEdgeId ?? selectedNodeId"
+          :inspecting="inspecting"
+          @select-node="onSelectNode"
+          @select-edge="onSelectEdge"
+          @clear-selection="clearSelection"
+          @reroot="explore"
         />
-        <ul v-if="showSuggestions && suggestions.length" class="suggest">
-          <li v-for="item in suggestions" :key="item.model_id" @mousedown.prevent="pick(item)">
-            <code>{{ item.model_id }}</code>
-            <span class="muted small">{{ item.downloads?.toLocaleString() ?? '—' }} 下载</span>
-          </li>
-        </ul>
+        <div v-if="displayMode === 'table'" class="lineage-table">
+          <p v-if="!graph?.edges.length" class="table-empty">No relations in this view.</p>
+          <table v-else>
+            <caption class="visually-hidden">Lineage relations</caption>
+            <thead><tr><th scope="col">Parent</th><th scope="col">Child</th><th scope="col">Relation</th></tr></thead>
+            <tbody>
+              <tr v-for="edge in graph.edges" :key="edge.id" :class="{ chosen: selectedEdgeId === edge.id }">
+                <td><code>{{ edge.source }}</code></td>
+                <td><code>{{ edge.target }}</code></td>
+                <td>
+                  <button type="button" @click="onSelectEdge(edge.id)"
+                    :aria-label="'Inspect ' + edge.source + ' to ' + edge.target + ' · ' + relationLabel(edge.type)">
+                    {{ relationLabel(edge.type) }}
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div v-if="graph" class="graph-status">
+          <p v-if="error" class="graph-error" role="alert">{{ error }}</p>
+          <div class="graph-status-bar">
+            <span v-if="downstream?.nextCursor" aria-live="polite">
+              {{ formatNumber(downstream.loaded) }} / {{ formatNumber(downstream.total) }} descendants
+            </span>
+            <span v-else title="Edges point from parent to child">{{ graphSize }}</span>
+            <span v-if="graph.truncatedAt" :title="`Graph capped at ${graph.truncatedAt} nodes`">Capped</span>
+            <button v-if="downstream?.nextCursor" type="button" :disabled="loading || loadingMore"
+              :aria-label="loadingMore ? 'Loading descendants' : 'Load more descendants'" @click="loadMore">
+              {{ loadingMore ? 'Loading…' : 'More' }}
+            </button>
+            <button v-else-if="layout.hidden || showAll" type="button" @click="showAll = !showAll"
+              :aria-label="showAll ? 'Show fewer nodes' : `Show ${layout.hidden} more nodes`">
+              {{ showAll ? 'Show fewer' : 'Show all' }}
+            </button>
+            <button v-if="error" type="button" @click="load()">Refresh</button>
+          </div>
+        </div>
       </div>
+
+      <div v-if="layout && detailsOpen" class="inspector-resizer" role="separator" tabindex="0"
+        aria-label="Resize graph details" aria-controls="lineage-details" aria-orientation="vertical"
+        :aria-valuemin="MIN_DETAILS_WIDTH" :aria-valuemax="MAX_DETAILS_WIDTH" :aria-valuenow="detailsWidth"
+        @pointerdown="startResize" @pointermove="resizeDetails" @lostpointercapture="finishResize"
+        @keydown.left.prevent="setDetailsWidth(detailsWidth + 24)" @keydown.right.prevent="setDetailsWidth(detailsWidth - 24)"
+        @keydown.home.prevent="setDetailsWidth(MAX_DETAILS_WIDTH)" @keydown.end.prevent="setDetailsWidth(MIN_DETAILS_WIDTH)">
+        <span aria-hidden="true">⋮</span>
+      </div>
+      <Transition name="inspector">
+        <DetailPanel
+          v-if="layout && detailsOpen"
+          :node="selectedNode"
+          :edge="selectedEdge"
+          :edges="graph?.edges ?? []"
+          :root="graph?.root ?? root"
+          :snapshot-id="graph?.snapshot_id"
+          @select-edge="onSelectEdge"
+          @close="detailsOpen = false"
+          @focus="explore"
+        />
+      </Transition>
     </div>
 
-    <div class="toolbar">
-      <div class="row">
-        <select v-model="direction" aria-label="展开方向" @change="load()">
-          <option value="both">双向</option>
-          <option value="upstream">只看上游</option>
-          <option value="downstream">只看下游</option>
-        </select>
-        <select v-model.number="depth" aria-label="展开深度" @change="load()">
-          <option :value="1">深度 1</option>
-          <option :value="2">深度 2</option>
-        </select>
-        <select v-model="view" aria-label="图视图" @change="load()">
-          <option value="declared">声明图</option>
-          <option value="completed">补全图</option>
-        </select>
-        <select v-model="relationType" aria-label="关系类型" @change="load()">
-          <option value="">全部关系</option>
-          <option v-for="type in relationTypes" :key="type" :value="type">{{ type }}</option>
-        </select>
-        <button class="ghost" :disabled="loading" @click="load()">
-          {{ loading ? '加载中…' : '重新展开' }}
-        </button>
-      </div>
-      <div class="row">
-        <span v-if="graph" class="badge">{{ graph.nodes.length }} 节点 / {{ graph.edges.length }} 边</span>
-        <span v-if="graph?.truncatedAt" class="badge badge-warn">
-          {{ downstream ? '上游' : '局部图' }}已截断至 {{ graph.truncatedAt }} 个节点
-        </span>
-        <button
-          v-if="layout && (layout.hidden || showAll)"
-          class="badge badge-warn"
-          style="cursor: pointer"
-          @click="showAll = !showAll"
-        >
-          {{ showAll ? '收起' : `另有 ${layout.hidden} 个节点未绘制 · 展开` }}
-        </button>
-      </div>
-      <div v-if="downstream" class="row">
-        <span class="muted small" aria-live="polite">
-          直接下游已加载 {{ downstream.loaded.toLocaleString() }} / {{ downstream.total.toLocaleString() }}
-        </span>
-        <button v-if="downstream.nextCursor" class="ghost" :disabled="loading || loadingMore" @click="loadMore">
-          {{ loadingMore ? '加载下游中…' : '加载更多下游' }}
-        </button>
-      </div>
-    </div>
-
-    <div v-if="error" class="alert alert-error">{{ error }}</div>
-
-    <div class="split">
-      <div v-if="!layout" class="canvas canvas-empty muted small">
-        {{ loading ? '正在展开…' : '还没有图。搜索一个模型或点上方按钮。' }}
-      </div>
-      <GraphCanvas
-        v-else
-        :layout="layout"
-        :root="graph?.root ?? root"
-        :page-anchor="pageAnchor"
-        :busy="loading"
-        :selected-id="selectedEdgeId ?? selectedNodeId"
-        @select-node="onSelectNode"
-        @select-edge="onSelectEdge"
-        @reroot="load($event)"
-      />
-
-      <DetailPanel
-        :node="selectedNode"
-        :edge="selectedEdge"
-        :edges="graph?.edges ?? []"
-        :root="graph?.root ?? root"
-        :snapshot-id="graph?.snapshot_id"
-        @select-edge="onSelectEdge"
-        @close="((selectedNodeId = null), (selectedEdgeId = null))"
-        @focus="load($event)"
-      />
-    </div>
-
-    <p class="footnote" style="margin-top: 20px">
-      关系方向为「上游 → 下游」。
-      <span v-if="graph?.snapshot_id">当前数据版本：<code>{{ graph.snapshot_id }}</code></span>
-      <span v-if="view === 'completed'">· 补全图包含已核验通过的关系</span>
-    </p>
   </section>
 </template>
+
+<style scoped>
+.lineage-workspace {
+  --graph-bg: #f5f8fc;
+  --graph-surface: #fff;
+  --graph-header: #eff4f8;
+  --graph-card: #edf2f7;
+  --graph-text: #17283b;
+  --graph-muted: #4c6075;
+  --graph-line: #cdd9e5;
+  --graph-line-soft: #dce5ee;
+  --graph-accent: #086652;
+  --graph-active-bg: #e1f2ed;
+  --graph-hover: #e5edf6;
+  --graph-grid: #aabbd0;
+  --graph-edge: #6b8198;
+  --graph-edge-active: #245975;
+  --graph-port: #5c748d;
+  --graph-node: #fff;
+  --graph-node-tone: #48627d;
+  --graph-focal: #087562;
+  --graph-ancestor: #935017;
+  --graph-descendant: #654bb0;
+  --graph-id-only: #526277;
+  --dock-height: 0px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  color: var(--graph-text);
+  background: var(--graph-bg);
+  color-scheme: light;
+}
+:global(:root[data-theme='dark'] .lineage-workspace) {
+  --graph-bg: #0b1119;
+  --graph-surface: #111a27;
+  --graph-header: #162331;
+  --graph-card: #192536;
+  --graph-text: #eaf1f8;
+  --graph-muted: #a1b0c3;
+  --graph-line: #303e50;
+  --graph-line-soft: #253443;
+  --graph-accent: #92e7d3;
+  --graph-active-bg: #1d393d;
+  --graph-hover: #27374a;
+  --graph-grid: #566575;
+  --graph-edge: #617185;
+  --graph-edge-active: #d6e4ee;
+  --graph-port: #a4b4c5;
+  --graph-node: #111c29;
+  --graph-node-tone: #9cb4cc;
+  --graph-focal: #79e3ce;
+  --graph-ancestor: #f0ba75;
+  --graph-descendant: #b7a5fc;
+  --graph-id-only: #a6aeb9;
+  color-scheme: dark;
+}
+.lineage-bar {
+  position: relative; z-index: 5;
+  display: flex; align-items: center; gap: 12px;
+  min-height: 53px; padding: 8px 12px;
+  background: var(--graph-surface); border-bottom: 1px solid var(--graph-line);
+}
+.back-to-search, .filter-toggle, .filter-fields select, .graph-empty button {
+  display: inline-flex; align-items: center; gap: .45rem;
+  height: 34px; padding: 0 .7rem; border-radius: 6px;
+  border: 1px solid var(--graph-line); background: var(--graph-bg); color: var(--graph-text);
+  font-size: .84rem; white-space: nowrap;
+}
+.back-to-search { flex: none; }
+.lineage-theme-toggle {
+  --bg: var(--graph-bg);
+  --fg: var(--graph-text);
+  --muted: var(--graph-muted);
+  --line: var(--graph-line);
+  flex: none; width: 34px; height: 34px;
+}
+.back-to-search:hover, .filter-toggle:hover, .filter-fields select:hover { border-color: var(--graph-muted); text-decoration: none; }
+.back-to-search span { font-size: 1.1rem; }
+.model-title {
+  flex: 1; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font: 500 clamp(.8rem, 1.45vw, .98rem)/1.4 var(--mono); letter-spacing: 0;
+}
+.lineage-search {
+  --bg: var(--graph-bg);
+  --card: var(--graph-surface);
+  --fg: var(--graph-text);
+  --muted: var(--graph-muted);
+  --line: var(--graph-line);
+  --accent: var(--graph-accent);
+  flex: 0 1 300px; min-width: 150px;
+}
+.lineage-search :deep(input) { height: 34px; font-size: .84rem; }
+.lineage-filters { flex: none; }
+.filter-fields { display: flex; gap: 6px; }
+.filter-fields select { display: block; padding: 0 .45rem; }
+.filter-toggle { display: none; }
+.graph-workspace {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+  min-height: 0; min-width: 0; overflow: hidden;
+}
+.graph-main { position: relative; min-width: 0; min-height: 0; container-type: inline-size; }
+.graph-empty {
+  display: grid; place-content: center; justify-items: center; gap: .65rem;
+  min-height: 0; padding: 1rem; color: var(--graph-muted); text-align: center;
+}
+.graph-empty p { max-width: 46ch; margin: 0; }
+.workspace-controls {
+  position: absolute; z-index: 1; top: 12px; right: 12px; display: flex; gap: 6px;
+}
+.display-mode {
+  display: flex; gap: 3px; padding: 3px; border: 1px solid var(--graph-line);
+  border-radius: 8px; background: var(--graph-surface);
+}
+.display-mode button, .details-toggle, .graph-status-bar button {
+  height: 29px; padding-inline: .6rem; color: var(--graph-muted); background: none; border: 0;
+}
+.display-mode button[aria-pressed='true'], .details-toggle[aria-expanded='true'] {
+  color: var(--graph-accent); background: var(--graph-active-bg);
+}
+.details-toggle {
+  height: 37px; border: 1px solid var(--graph-line); border-radius: 8px; background: var(--graph-surface);
+}
+.graph-status {
+  position: absolute; right: 12px; bottom: 12px;
+  display: grid; justify-items: end; gap: 6px; max-width: calc(100% - 24px);
+}
+.graph-status-bar {
+  display: flex; flex-wrap: wrap; gap: .4rem; align-items: center;
+  min-height: 33px; padding: 3px 7px; border: 1px solid var(--graph-line); border-radius: 7px;
+  color: var(--graph-muted); background: var(--graph-surface); font-size: .75rem;
+}
+.graph-status-bar button { height: 25px; color: var(--graph-accent); background: var(--graph-active-bg); font-size: .78rem; }
+.graph-error {
+  max-width: 35ch; margin: 0; padding: .35rem .6rem;
+  border: 1px solid var(--danger-line); border-radius: 6px; background: var(--danger-bg); color: var(--danger); font-size: .8rem;
+}
+@container (max-width: 620px) {
+  .graph-status { bottom: 60px; }
+}
+
+.lineage-table {
+  position: absolute; inset: 58px 0 0;
+  overflow: auto; padding: 0 16px 105px; scrollbar-color: var(--graph-line) var(--graph-bg);
+}
+.lineage-table table { width: 100%; border-collapse: collapse; }
+.lineage-table th, .lineage-table td { padding: .65rem .6rem; text-align: left; border-bottom: 1px solid var(--graph-line); }
+.lineage-table th { color: var(--graph-muted); font-size: .75rem; }
+.lineage-table td code { padding: 0; background: none; border: 0; overflow-wrap: anywhere; }
+.lineage-table td button { color: var(--graph-accent); background: var(--graph-surface); border-color: var(--graph-line); white-space: nowrap; }
+.lineage-table tbody tr:not(.chosen):hover { background: var(--graph-card); }
+.lineage-table .chosen { background: var(--graph-active-bg); }
+.lineage-table .table-empty { color: var(--graph-muted); }
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.inspector-resizer { display: none; }
+.inspector-enter-active, .inspector-leave-active { transition: opacity 200ms ease, transform 240ms ease; }
+.inspector-enter-from, .inspector-leave-to { opacity: 0; transform: translateX(16px); }
+
+@media (max-width: 1050px) {
+  .lineage-bar { gap: 9px; padding-inline: 8px; }
+  .back-to-search, .filter-toggle { padding-inline: .55rem; }
+  .filter-toggle { display: inline-flex; }
+  .filter-fields {
+    position: absolute; top: calc(100% + 6px); right: 8px;
+    display: none; grid-template-columns: 1fr 1fr;
+    max-width: calc(100% - 16px); padding: 8px;
+    background: var(--graph-surface); border: 1px solid var(--graph-line); border-radius: 8px;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 32%);
+  }
+  .filter-fields.expanded { display: grid; }
+  .filter-fields select { min-width: 0; width: 100%; }
+}
+@media (max-width: 560px) {
+  .lineage-bar { flex-wrap: wrap; }
+  .lineage-search { order: 1; flex: 1 0 100%; }
+}
+@media (min-width: 1000px) {
+  .graph-workspace { grid-template-columns: minmax(0, 1fr) 0px; }
+  .graph-workspace:not(.resizing) { transition: grid-template-columns 240ms ease; }
+  .graph-workspace.with-details { grid-template-columns: minmax(0, 1fr) var(--inspector-width); }
+  .graph-workspace :deep(.panel-side) { grid-column: 2; grid-row: 1; }
+  .inspector-resizer {
+    position: absolute; display: grid; place-items: center; z-index: 3; top: 0; bottom: 0;
+    right: calc(var(--inspector-width) - 7px); width: 15px; cursor: col-resize; touch-action: none;
+  }
+  .inspector-resizer span {
+    color: var(--graph-muted); background: var(--graph-surface); border: 1px solid var(--graph-line);
+    border-radius: 4px; line-height: 1; padding: .3rem .05rem; pointer-events: none;
+  }
+  .inspector-resizer:focus-visible { outline: none; }
+  .inspector-resizer:focus-visible span, .inspector-resizer:hover span {
+    color: var(--graph-accent); border-color: var(--graph-accent);
+  }
+}
+@media (max-width: 999px) {
+  .graph-workspace.with-details { --dock-height: 44%; }
+  .graph-main { height: calc(100% - var(--dock-height)); }
+  .graph-workspace :deep(.panel-side) {
+    position: absolute; inset: auto 0 0; z-index: 2; height: 44%;
+    box-shadow: 0 -8px 24px rgb(0 0 0 / 32%);
+  }
+  .inspector-enter-from, .inspector-leave-to { transform: translateY(12px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .graph-workspace, .inspector-enter-active, .inspector-leave-active {
+    transition: none !important;
+  }
+}
+</style>

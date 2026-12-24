@@ -8,10 +8,12 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from collections.abc import Iterable
 
 from shared import config
+from shared.contracts import RelationType, TypeBucket
 from shared.errors import not_found
 
 
@@ -25,16 +27,60 @@ _SNAPSHOT_ORDER = """
 """
 
 
-def list_snapshots(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    """和默认快照同序，样例靠后，同日期优先使用固定到上游提交的快照。"""
-    return conn.execute("SELECT s.* FROM snapshots s" + _SNAPSHOT_ORDER).fetchall()
+def snapshot_scope_note(note: str | None) -> str | None:
+    """Translate generated legacy provenance without rewriting stored snapshots."""
+    if not note:
+        return note
+    translations = {
+        "12 条关系的样例图，含多上游、环、占位上游与模型—数据集关联；仅用于开发与测试":
+            "Demonstration graph with 12 declared edges, multi-parent models, cycles, ID-only nodes, and dataset links.",
+        "；关系来自模型卡声明的 base_model 标签；集合外上游以占位节点保留":
+            ". Edges come from model-card base_model tags. Parents outside the sample are represented by ID.",
+        "，缺少记录的上游保留为占位节点。关系来自 baseModels 或 base_model 标签。":
+            ". Parents without metadata are represented by ID. Edges come from baseModels or base_model tags.",
+        "日期取自本地文件修改时间。": " The snapshot date is the local file modification date.",
+        "全量模型": "All models in the source",
+        "每个上游保留下载量最高的 25 个下游；关系类型不可知，记为 unknown":
+            "retain the 25 most downloaded children per parent. Relation types are unknown.",
+        "全分片及其声明上游": "full shard and declared parents",
+        "选取 6 个验收仓库及其声明上游": "six evaluation repositories and their declared parents",
+    }
+    for source, english in translations.items():
+        note = note.replace(source, english)
+    note = re.sub(r"hub-stats dump 按下载量取前 ([\d,]+) 个带 baseModels 的模型",
+                  r"Top \1 models with baseModels in hub-stats, ranked by downloads", note)
+    note = re.sub(r"按下载量取前 ([\d,]+) 个模型，另收录它们可找到的直接上游",
+                  r"Top \1 models by downloads and their known direct parents", note)
+    note = re.sub(r"取 model-family-tree children_top 前 ([\d,]+) 个上游，",
+                  r"For the top \1 parents in model-family-tree children_top, ", note)
+    return re.sub(r"Model Biome 0000 分片共 ([\d,]+) 条，([\d,]+) 条带正文；",
+                  r"Model Biome shard 0000 has \1 rows, including \2 with card text. Coverage: ", note)
 
 
 def default_snapshot_id(conn: sqlite3.Connection) -> str | None:
+    active = conn.execute("SELECT snapshot_id FROM active_snapshot WHERE singleton = 1").fetchone()
+    if active is not None:
+        return active["snapshot_id"]
     row = conn.execute(
         "SELECT s.id FROM snapshots s" + _SNAPSHOT_ORDER + " LIMIT 1"
     ).fetchone()
     return row["id"] if row else None
+
+
+def pin_active_snapshot(conn: sqlite3.Connection) -> None:
+    """Preserve the current snapshot while a replacement is imported."""
+    conn.execute(
+        "INSERT OR IGNORE INTO active_snapshot (singleton, snapshot_id) VALUES (1, ?)",
+        (default_snapshot_id(conn),),
+    )
+
+
+def activate_snapshot(conn: sqlite3.Connection, snapshot_id: str) -> None:
+    conn.execute(
+        """INSERT INTO active_snapshot (singleton, snapshot_id) VALUES (1, ?)
+           ON CONFLICT(singleton) DO UPDATE SET snapshot_id = excluded.snapshot_id""",
+        (snapshot_id,),
+    )
 
 
 def get_snapshot(conn: sqlite3.Connection, snapshot_id: str | None) -> sqlite3.Row:
@@ -42,10 +88,10 @@ def get_snapshot(conn: sqlite3.Connection, snapshot_id: str | None) -> sqlite3.R
     if not sid:
         from shared.errors import not_ready
 
-        raise not_ready("尚未导入任何数据版本，请先运行 scripts/seed.py 或调用 /api/imports")
+        raise not_ready("No snapshots available. Import a dataset first.")
     row = conn.execute("SELECT * FROM snapshots WHERE id = ?", (sid,)).fetchone()
     if row is None:
-        raise not_found(f"数据版本不存在: {sid}")
+        raise not_found(f"Snapshot not found: {sid}")
     return row
 
 
@@ -75,11 +121,68 @@ def count_relations(conn: sqlite3.Connection, snapshot_id: str, view: str = "dec
     return int(row["c"])
 
 
+def relation_type_distribution(
+    conn: sqlite3.Connection, snapshot_id: str, view: str = "declared"
+) -> list[TypeBucket]:
+    rows = conn.execute(
+        f"""SELECT relation_type, count(*) AS count FROM relations
+            WHERE snapshot_id = ? AND {view_filter(view)}
+            GROUP BY relation_type ORDER BY count DESC, relation_type""",
+        (snapshot_id,),
+    )
+    buckets: list[TypeBucket] = []
+    for row in rows:
+        try:
+            relation_type = RelationType(row["relation_type"])
+        except ValueError:
+            relation_type = RelationType.UNKNOWN
+        buckets.append(TypeBucket(type=relation_type, count=int(row["count"])))
+    return buckets
+
+
+def galaxy_models(conn: sqlite3.Connection, snapshot_id: str, limit: int) -> list[sqlite3.Row]:
+    """Connected models in download order, including placeholder endpoints."""
+    return conn.execute(
+        f"""WITH endpoints(model_id) AS (
+                SELECT parent_id FROM relations WHERE snapshot_id = :sid AND {view_filter()}
+                UNION
+                SELECT child_id FROM relations WHERE snapshot_id = :sid AND {view_filter()}
+            )
+            SELECT e.model_id, m.family, m.downloads, COALESCE(m.ghost, 1) AS ghost,
+                   COUNT(*) OVER () AS connected_total
+            FROM endpoints e LEFT JOIN models m ON m.snapshot_id = :sid AND m.model_id = e.model_id
+            ORDER BY COALESCE(m.downloads, 0) DESC, ghost, e.model_id
+            LIMIT :limit""",
+        {"sid": snapshot_id, "limit": limit},
+    ).fetchall()
+
+
+def galaxy_edges(conn: sqlite3.Connection, snapshot_id: str) -> sqlite3.Cursor:
+    return conn.execute(
+        f"""SELECT parent_id, child_id, relation_type FROM relations
+            WHERE snapshot_id = ? AND {view_filter()}
+            ORDER BY parent_id, child_id, relation_type""",
+        (snapshot_id,),
+    )
+
+
 def get_model(conn: sqlite3.Connection, snapshot_id: str, model_id: str) -> sqlite3.Row | None:
     return conn.execute(
         "SELECT * FROM models WHERE snapshot_id = ? AND model_id = ?",
         (snapshot_id, model_id),
     ).fetchone()
+
+
+def has_relation(conn: sqlite3.Connection, snapshot_id: str, model_id: str, view: str) -> bool:
+    """A model without catalog attributes can still be a valid graph endpoint."""
+    edge_filter = view_filter(view)
+    return conn.execute(
+        f"""SELECT 1 FROM relations WHERE snapshot_id=:sid AND parent_id=:model AND {edge_filter}
+            UNION ALL
+            SELECT 1 FROM relations WHERE snapshot_id=:sid AND child_id=:model AND {edge_filter}
+            LIMIT 1""",
+        {"sid": snapshot_id, "model": model_id},
+    ).fetchone() is not None
 
 
 def get_models(conn: sqlite3.Connection, snapshot_id: str, ids: Iterable[str]) -> dict[str, sqlite3.Row]:

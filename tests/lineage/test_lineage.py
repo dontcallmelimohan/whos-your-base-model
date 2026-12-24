@@ -76,7 +76,7 @@ def test_invalid_relation_type_rejected(client):
 
 
 def test_invalid_depth_rejected(client):
-    resp = _graph(client, model_id="Qwen/Qwen2.5-7B", depth=3)
+    resp = _graph(client, model_id="Qwen/Qwen2.5-7B", depth=6)
     assert resp.status_code == 400
     assert resp.json()["error"]["code"] == "invalid_parameter"
 

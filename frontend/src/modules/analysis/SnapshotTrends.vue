@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 
 import { errorText } from '@/shared/api'
+import { formatNumber } from '@/shared/format'
 
 import { fetchTrends, type SnapshotTrends } from './api'
 
@@ -63,7 +64,6 @@ const ticks = computed(() => Array.from({ length: Math.round(ceiling.value / ste
 const x = (index: number) => plot.left + index * (plot.right - plot.left) / Math.max(1, months.value.length - 1)
 const y = (value: number) => plot.bottom - value * (plot.bottom - plot.top) / ceiling.value
 const activeMonth = computed(() => months.value[monthIndex.value])
-const format = (value: number) => value.toLocaleString('zh-CN')
 
 function toggle(family: string) {
   if (hidden.value.has(family)) hidden.value.delete(family)
@@ -75,27 +75,27 @@ function toggle(family: string) {
   <section class="trend-panel" aria-labelledby="trend-heading">
     <header class="trend-header">
       <div>
-        <h2 id="trend-heading">模型家族直接下游趋势</h2>
-        <p>按下游模型的创建月份统计，展示当前快照中有日期的直接下游最多的 6 个家族。</p>
+        <h2 id="trend-heading">Direct descendants by family</h2>
+        <p>Six families with the most dated direct descendants, grouped by creation month.</p>
       </div>
-      <div class="trend-modes" aria-label="趋势统计方式">
-        <button type="button" :aria-pressed="mode === 'cumulative'" @click="mode = 'cumulative'">累计</button>
-        <button type="button" :aria-pressed="mode === 'monthly'" @click="mode = 'monthly'">月度新增</button>
+      <div class="trend-modes" aria-label="Trend aggregation">
+        <button type="button" :aria-pressed="mode === 'cumulative'" @click="mode = 'cumulative'">Cumulative</button>
+        <button type="button" :aria-pressed="mode === 'monthly'" @click="mode = 'monthly'">Monthly</button>
       </div>
     </header>
 
     <p v-if="error" class="alert alert-error" role="alert">{{ error }}</p>
-    <p v-else-if="loading" role="status">正在读取快照趋势…</p>
-    <p v-else-if="!series.length" class="muted">当前快照没有可绘制的家族及创建日期记录。</p>
+    <p v-else-if="loading" role="status">Loading trends…</p>
+    <p v-else-if="!series.length" class="muted">No dated descendants available for this snapshot.</p>
     <template v-else>
       <div class="figure-layout">
         <div class="plot-frame">
           <svg viewBox="0 0 950 340" role="img" aria-labelledby="trend-figure-title">
-            <title id="trend-figure-title">{{ mode === 'cumulative' ? '累计' : '月度新增' }}直接下游模型数，按家族比较</title>
-            <text :x="plot.left" y="12" class="axis-label">下游模型数</text>
+            <title id="trend-figure-title">{{ mode === 'cumulative' ? 'Cumulative' : 'Monthly' }} direct descendants by family</title>
+            <text :x="plot.left" y="12" class="axis-label">Direct descendants</text>
             <g v-for="tick in ticks" :key="tick">
               <line :x1="plot.left" :x2="plot.right" :y1="y(tick)" :y2="y(tick)" class="grid-line" />
-              <text :x="plot.left - 9" :y="y(tick) + 4" text-anchor="end">{{ format(tick) }}</text>
+              <text :x="plot.left - 9" :y="y(tick) + 4" text-anchor="end">{{ formatNumber(tick) }}</text>
             </g>
             <template v-for="(month, index) in months" :key="month">
               <text v-if="index % 4 === 0 || index === months.length - 1" :class="{ 'secondary-tick': index % 8 === 4 }" :x="x(index)" y="323" text-anchor="middle">{{ month }}</text>
@@ -113,9 +113,9 @@ function toggle(family: string) {
           </svg>
         </div>
 
-        <aside class="trend-legend" aria-label="家族图例">
+        <aside class="trend-legend" aria-label="Family legend">
           <label class="month-control">
-            <span>查看月份</span>
+            <span>Month</span>
             <select v-model.number="monthIndex">
               <option v-for="(month, index) in months" :key="month" :value="index">{{ month }}</option>
             </select>
@@ -124,22 +124,22 @@ function toggle(family: string) {
             :aria-pressed="!hidden.has(item.family)" @click="toggle(item.family)">
             <span class="legend-swatch" :style="{ backgroundColor: item.color }"></span>
             <span>{{ item.family }}</span>
-            <strong>{{ hidden.has(item.family) ? '—' : format(item.values[monthIndex]) }}</strong>
+            <strong>{{ hidden.has(item.family) ? '—' : formatNumber(item.values[monthIndex]) }}</strong>
           </button>
-          <p v-if="!visible.length" class="muted small">选择一个家族显示曲线。</p>
+          <p v-if="!visible.length" class="muted small">Select a family to display.</p>
         </aside>
       </div>
       <p class="trend-note">
-        快照 {{ data?.snapshot_date }}。家族内按下游模型 ID 去重，同一模型可归入不同上游家族。
-        缺少创建日期的记录不进入曲线。累计口径包含图示窗口之前已创建的模型。
+        Snapshot {{ data?.snapshot_date }}. Descendants are deduplicated within each family.
+        Undated models are excluded. Cumulative counts include models created before the chart window.
       </p>
       <details>
-        <summary>查看 {{ activeMonth }} 的数值和缺失记录</summary>
+        <summary>Monthly counts and missing dates for {{ activeMonth }}</summary>
         <table>
-          <thead><tr><th scope="col">家族</th><th scope="col" class="num">{{ mode === 'cumulative' ? '累计' : '月度新增' }}</th><th scope="col" class="num">缺少创建日期</th></tr></thead>
+          <thead><tr><th scope="col">Family</th><th scope="col" class="num">{{ mode === 'cumulative' ? 'Cumulative' : 'Monthly' }}</th><th scope="col" class="num">Missing creation date</th></tr></thead>
           <tbody>
             <tr v-for="item in series" :key="item.family">
-              <td>{{ item.family }}</td><td class="num">{{ format(item.values[monthIndex]) }}</td><td class="num">{{ format(item.undated) }}</td>
+              <td>{{ item.family }}</td><td class="num">{{ formatNumber(item.values[monthIndex]) }}</td><td class="num">{{ formatNumber(item.undated) }}</td>
             </tr>
           </tbody>
         </table>

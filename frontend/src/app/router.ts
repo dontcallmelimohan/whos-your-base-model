@@ -2,65 +2,95 @@ import { createRouter, createWebHashHistory } from 'vue-router'
 
 import DataPage from '@/modules/data/DataPage.vue'
 import AnalysisPage from '@/modules/analysis/AnalysisPage.vue'
+import TrendsPage from '@/modules/analysis/TrendsPage.vue'
 import CatalogPage from '@/modules/catalog/CatalogPage.vue'
 import EvidencePage from '@/modules/evidence/EvidencePage.vue'
+import GalaxyPage from '@/modules/galaxy/GalaxyPage.vue'
 import LineagePage from '@/modules/lineage/LineagePage.vue'
-import PlaceholderPage from './PlaceholderPage.vue'
+import { fetchHealth } from '@/shared/snapshots'
 
-/**
- * 路由登记处。
- *
- * 每个工作包只需要改两行：
- *   1. 把 PlaceholderPage 换成自己的页面组件；
- *   2. 把 meta.owner 写成 v5 的任务号（1/2/3/4）或“扩展”。
- *
- * 用 hash 模式：静态托管（GitHub Pages / 本地 file://）都不用配服务器回退。
- */
+import HomePage from './HomePage.vue'
+
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [
-    { path: '/', redirect: '/data' },
+    { path: '/', name: 'home', component: HomePage },
     {
       path: '/data',
       name: 'data',
       component: DataPage,
-      meta: { title: '数据管理', owner: '1' },
+      meta: { title: 'Data and Provenance', owner: '1', ecosystem: true },
     },
     {
       path: '/catalog',
       name: 'catalog',
       component: CatalogPage,
-      meta: { title: '模型目录', owner: '1' },
+      meta: { title: 'Model Catalog', owner: '1', ecosystem: true },
     },
     {
       path: '/lineage',
       name: 'lineage',
       component: LineagePage,
-      meta: { title: '谱系图', owner: '2' },
+      meta: { title: 'Lineage Graph', owner: '2' },
     },
     {
       path: '/evidence',
       name: 'evidence',
       component: EvidencePage,
-      meta: { title: '核验与补全', owner: '4' },
+      meta: { title: 'Evidence Tools', owner: '4', ecosystem: true },
     },
     {
       path: '/galaxy',
       name: 'galaxy',
-      component: PlaceholderPage,
-      meta: {
-        title: '大图 Galaxy（扩展）',
-        owner: '扩展',
-        desc: '全量点云、家族着色、缩放平移。v5 不验收，组件放在 src/modules/galaxy/。',
-      },
+      component: GalaxyPage,
+      meta: { title: 'Ecosystem Map', owner: 'extension', ecosystem: true },
     },
     {
       path: '/analysis',
       name: 'analysis',
       component: AnalysisPage,
-      meta: { title: '生态分析', owner: '1' },
+      meta: { title: 'Ecosystem Analysis', owner: '1', ecosystem: true },
+    },
+    {
+      path: '/ecosystem/study',
+      name: 'study',
+      component: () => import('@/modules/analysis/StudyPage.vue'),
+      meta: { title: 'Model Reuse Study', ecosystem: true },
+    },
+    {
+      path: '/ecosystem/rankings',
+      name: 'rankings',
+      component: CatalogPage,
+      props: { mode: 'board' },
+      meta: { title: 'Lineage Rankings', owner: '1', ecosystem: true },
+    },
+    {
+      path: '/ecosystem/trends',
+      name: 'trends',
+      component: TrendsPage,
+      meta: { title: 'Family Trends', owner: '1', ecosystem: true },
     },
   ],
+})
+
+router.beforeEach(async (to) => {
+  const { snapshot_id: legacySnapshot, snapshot: requestedSnapshot, ...query } = to.query
+  const requested = requestedSnapshot ?? legacySnapshot
+  const activeSnapshot = typeof requested === 'string' && requested
+    ? requested : (await fetchHealth().catch(() => null))?.snapshot_id
+  if (activeSnapshot) query.snapshot = activeSnapshot
+  if (to.name === 'catalog' && (query.view === 'board' || query.view === 'trends')) {
+    const { view, ...filters } = query
+    return { name: view === 'board' ? 'rankings' : 'trends', query: filters, hash: to.hash, replace: true }
+  }
+  if (legacySnapshot !== undefined || requestedSnapshot !== query.snapshot) {
+    return { path: to.path, query, hash: to.hash, replace: true }
+  }
+})
+
+router.afterEach((to) => {
+  const name = 'Who Is Your Base Model?'
+  document.title = to.meta.title ? `${to.meta.title} | ${name}` : name
 })
 
 export default router

@@ -44,7 +44,7 @@
 ### GET /api/meta
 
 ```json
-{ "max_page_size": 100, "max_depth": 2, "default_graph_nodes": 100,
+{ "max_page_size": 100, "max_depth": 5, "default_graph_nodes": 100,
   "max_graph_nodes": 200, "rule_version": "rules-v2",
   "relation_types": ["finetune", "adapter", "quantized", "merge", "unknown"] }
 ```
@@ -75,7 +75,7 @@
 
 ### GET /api/snapshots
 
-`ItemList<Snapshot>`，按默认快照顺序返回。样例靠后，同日期优先有上游提交 SHA 的快照。
+无参数返回当前默认快照或空列表。`?history=true` 返回全部已导入快照，默认快照置顶，其他按日期和导入时间倒序。前端优先保留链接中的显式快照 ID，页面切换无需写入数据库。
 
 ### GET /api/snapshots/{snapshot_id}/stats
 
@@ -99,6 +99,7 @@
 
 - `page_size` 上限 100；`page` 从 1 开始。
 - 排序：`downloads` 倒序，空值排最后。
+- `sort=relevance` 优先精确命中。对不带组织名的关键词，模型名匹配优先于仅组织名匹配，模型名的开头与中间匹配交叉展示，同类结果分散到不同组织。
 
 `ItemList<ModelSummary>`：
 
@@ -128,7 +129,7 @@
 | `model_id` | 必填 | 根节点 |
 | `snapshot_id` | 最新 | |
 | `direction` | `both` | `upstream` / `downstream` / `both` |
-| `depth` | 1 | 1–2，超过返回 400 |
+| `depth` | 1 | 1–5，超出范围返回 400 |
 | `relation_type` | 全部 | 五种之一，非法返回 400 |
 | `limit` | 100 | 1–200 |
 
@@ -177,9 +178,9 @@
 
 口径：
 
-- `hhi` = Σ (某上游直接下游数 ÷ 关系总数)²，`hhi_scaled` = hhi × 10000；
+- `hhi` = Σ (某上游去重直接下游数 ÷ 唯一上下游对数)²，`hhi_scaled` = hhi × 10000；
   越低越分散，10000 表示完全垄断；
-- `top10_share` = 前 10 上游的直接下游数之和 ÷ 关系总数；
+- `top10_share` = 前 10 上游的去重直接下游数之和 ÷ 唯一上下游对数；
 - `ghost_ratio` = 有下游但属性未收录的上游数 ÷ 全部上游数；
   导入子集时该值会偏高，页面需注明这是范围问题而非生态缺失；
 - `cyclic_node_count` 只统计**互相指向的二元环**，不做全图闭包（成本考虑）；
@@ -187,14 +188,19 @@
 - `top_upstream` 按 `direct` 降序；`direct` 是直接下游数，`total` 是可达后代数（含间接），两者不可混用；
 - `parent_count` = 有下游的模型数，`root_count` = 没有上游的模型数。
 
-## 6. 待接入（扩展，不在 v5 验收范围）
+## 6. Galaxy 扩展
 
-```text
-GET /api/galaxy?family=&relation_type=&limit=
-GET /api/galaxy/point?model_id=
-```
+选定快照的声明图需要先由 `python -m scripts.build_galaxy` 生成。除元数据外，请求都携带元数据返回的 `snapshot_id` 和 `generation`。
 
-返回预计算坐标，前端不算布局。认领扩展项后再定义并补进本节。
+| 接口 | 返回 |
+|---|---|
+| `GET /api/galaxy?snapshot_id=` | 快照、生成版本、点数、快照内有声明关系的模型总数、半径和家族标签 |
+| `GET /api/galaxy/points` | `application/octet-stream`。每点对应 10 字节，依次保存全部 X、全部 Y、类别和大小 |
+| `GET /api/galaxy/clusters` | 全部分组的名称、起始点序号和点数 |
+| `GET /api/galaxy/search?q=` | 点云中按模型 ID 搜索，支持 `cluster` 和 `kind` 筛选，最多 12 条 |
+| `GET /api/galaxy/point?point_index=` 或 `?model_id=` | 该点的模型 ID、分组、类别、下载量及图内直接下游数 |
+
+快照尚未生成点云，或生成版本已过期时返回 `409 data_not_ready`。从点进入局部图时用同一 `snapshot_id` 和 `view=declared`。
 
 ## 7. 证据检索与核验（任务 3 产出，任务 4 判定/记录）
 
@@ -285,15 +291,15 @@ rank,model_id,family,direct,total,share_of_edges
 
 导出内容必须能凭注释行复算，不能只给数字。
 
-## 9. v5 待增接口（未冻结）
+## 9. 单模型与单边核验
 
-v5 要求「单模型核验 / 单条边核验」和「核验结论查询」，目前还没有对应接口。
-拟议形状（需四人同意后再写进契约与实现）：
+| 请求 | 说明 |
+|---|---|
+| `POST /api/verifications` | 请求体可传 `snapshot_id`，以及 `model_id` 和可选的 `parent_id`，也可以使用 `relation_id`。校验关系与模型和快照是否相符。 |
+| `GET /api/verifications?model_id=&snapshot_id=&parent_id=` | 最近一次匹配的核验，未找到时返回 null。 |
+| `GET /api/verifications/{run_id}` | 返回当次保存的完整报告。 |
+| `GET /api/relations/{relation_id}/verification?snapshot_id=` | 获取关系对应的最近判定报告。 |
+| `GET /api/evidence/deepseek` | 仅返回 `configured` 和 `model`。 |
+| `POST /api/verifications/batch` | 本地批量核验，接收 `snapshot_id` 和 `limit`，不会请求 DeepSeek。 |
 
-```text
-POST /api/verifications          body: { snapshot_id, model_id? , relation_id? }
-GET  /api/verifications?relation_id=&snapshot_id=
-```
-
-返回 `VerdictRecord`（字段见 `docs/EVIDENCE_HANDOFF.md` 第 3 节）。
-在定稿前，前端不要依赖这两个路径。
+单模型和单边请求分别通过 `online`（默认 true）和 `use_llm`（默认 false）控制 Hugging Face 检索和 DeepSeek 辅助检索。`llm.hints` 只记录与源文本匹配的建议，不改变关系状态。详见[证据交接](EVIDENCE_HANDOFF.md)。

@@ -4,20 +4,21 @@
 
 1. 规模：模型数、关系数、有下游的模型数、根节点数、家族数
 2. 集中度（产业组织学常用，参考 Open Model Evolution 的 concentration 视角）
-      HHI        = Σ (直接下游数 / 总关系数)²  × 10000
-      Top-10 份额 = 前 10 上游的直接下游数之和 / 总关系数
+      HHI        = Σ (直接下游数 / 唯一上下游对数)²  × 10000
+      Top-10 份额 = 前 10 上游的直接下游数之和 / 唯一上下游对数
 3. 数据质量
       断链率     = 属性未收录的上游数 / 全部上游数
       环节点数   = 互相指向的两节点环（便宜且可解释，不做全图闭包）
 
 性能约束：不做全图传递闭包（2 万条边就会卡住）。
-可达后代只对 Top-N 上游逐个算，深度上限 12，用 UNION 去重防环。
+可达后代只对 Top-N 上游逐个算，遍历时按模型 ID 去重防环。
 """
 
 from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Iterable
 
 from shared import config, graph_read
 from shared.contracts import (
@@ -31,42 +32,18 @@ from shared.contracts import (
     FamilyBucket,
     Metrics,
     RelationType,
-    TypeBucket,
     UpstreamRank,
 )
 
 TOP_N = 10
 
 
-def _type_distribution(
-    conn: sqlite3.Connection, snapshot_id: str, view: str
-) -> list[TypeBucket]:
-    rows = conn.execute(
-        f"""SELECT relation_type, count(*) AS c FROM relations
-           WHERE snapshot_id = ? AND {graph_read.view_filter(view)}
-           GROUP BY relation_type ORDER BY c DESC, relation_type""",
-        (snapshot_id,),
-    ).fetchall()
-    buckets: list[TypeBucket] = []
-    for row in rows:
-        try:
-            rtype = RelationType(row["relation_type"])
-        except ValueError:
-            rtype = RelationType.UNKNOWN
-        buckets.append(TypeBucket(type=rtype, count=int(row["c"])))
-    return buckets
-
-
 def _direct_counts(
     conn: sqlite3.Connection, snapshot_id: str, view: str
 ) -> list[sqlite3.Row]:
     return conn.execute(
-        f"""SELECT r.parent_id AS parent_id,
-                  count(DISTINCT r.child_id) AS direct,
-                  coalesce(m.family, '') AS family
+        f"""SELECT r.parent_id AS parent_id, count(DISTINCT r.child_id) AS direct
            FROM relations r
-           LEFT JOIN models m
-             ON m.snapshot_id = r.snapshot_id AND m.model_id = r.parent_id
            WHERE r.snapshot_id = ? AND {graph_read.view_filter(view, "r")}
            GROUP BY r.parent_id""",
         (snapshot_id,),
@@ -83,13 +60,13 @@ def _totals_for(
     rows = conn.execute(
         f"SELECT parent_id, child_id FROM relations WHERE snapshot_id = ? AND {graph_read.view_filter(view)}",
         (snapshot_id,),
-    ).fetchall()
+    )
     adjacency: dict[str, list[str]] = {}
     for row in rows:
         adjacency.setdefault(row["parent_id"], []).append(row["child_id"])
 
     def descendants(start: str) -> int:
-        seen: set[str] = set()
+        seen: set[str] = {start}
         stack = list(adjacency.get(start, ()))
         while stack:
             node = stack.pop()
@@ -97,22 +74,19 @@ def _totals_for(
                 continue
             seen.add(node)
             stack.extend(adjacency.get(node, ()))
-        return len(seen)
+        return len(seen) - 1
 
     return {parent_id: descendants(parent_id) for parent_id in parent_ids}
 
 
-def _concentration(
-    conn: sqlite3.Connection, snapshot_id: str, direct_rows: list[sqlite3.Row], relation_count: int
-) -> Concentration:
-    total = relation_count or 1
-    shares = sorted((int(row["direct"]) / total for row in direct_rows), reverse=True)
-    hhi = round(sum(share**2 for share in shares), 4)
+def _concentration(degrees: Iterable[int], pair_count: int) -> Concentration:
+    shares = sorted((n / (pair_count or 1) for n in degrees), reverse=True)
+    hhi = round(sum(share**2 for share in shares), 10)
     return Concentration(
         hhi=hhi,
         hhi_scaled=round(hhi * 10000, 1),
         top10_share=round(sum(shares[:TOP_N]), 4),
-        parent_count=len(direct_rows),
+        parent_count=len(shares),
     )
 
 
@@ -180,7 +154,7 @@ def _metrics(
             f"""SELECT count(*) AS c FROM models m
                WHERE m.snapshot_id = ?
                  AND NOT EXISTS (
-                     SELECT 1 FROM relations r
+                     SELECT 1 FROM relations r INDEXED BY idx_rel_child
                      WHERE r.snapshot_id = m.snapshot_id AND r.child_id = m.model_id
                        AND {graph_read.view_filter(view, "r")})""",
             (snapshot_id,),
@@ -206,13 +180,15 @@ def _top_upstream(
     view: str = "declared",
 ) -> list[UpstreamRank]:
     ranked = sorted(direct_rows, key=lambda row: (-int(row["direct"]), row["parent_id"]))[:n]
-    totals = _totals_for(conn, snapshot_id, [row["parent_id"] for row in ranked], view)
+    ids = [row["parent_id"] for row in ranked]
+    totals = _totals_for(conn, snapshot_id, ids, view)
+    models = graph_read.get_models(conn, snapshot_id, ids)
     return [
         UpstreamRank(
             model_id=row["parent_id"],
             direct=int(row["direct"]),
             total=totals.get(row["parent_id"], int(row["direct"])),
-            family=row["family"] or None,
+            family=models[row["parent_id"]]["family"] if row["parent_id"] in models else None,
         )
         for row in ranked
     ]
@@ -233,12 +209,13 @@ def _family_distribution(
     ]
 
 
-def _cases(model_ids: set[str]) -> list[CaseRef]:
+def _cases(conn, snapshot_id: str) -> list[CaseRef]:
     path = config.fixtures_dir() / "cases.json"
     if not path.exists():
         return []
     payload = json.loads(path.read_text(encoding="utf-8"))
     cases = [CaseRef(**item) for item in payload.get("cases", [])]
+    model_ids = graph_read.get_models(conn, snapshot_id, (case.model_id for case in cases))
     return [case for case in cases if case.model_id in model_ids]
 
 
@@ -247,63 +224,57 @@ def build_analysis(
 ) -> AnalysisResponse:
     snapshot = graph_read.get_snapshot(conn, snapshot_id)
     direct_rows = _direct_counts(conn, snapshot_id, view)
-    relation_count = graph_read.count_relations(conn, snapshot_id, view)
     quality = _data_quality(conn, snapshot_id, view)
-
-    ids = {
-        row["model_id"]
-        for row in conn.execute(
-            "SELECT model_id FROM models WHERE snapshot_id = ?", (snapshot_id,)
-        ).fetchall()
-    }
+    metrics = _metrics(conn, snapshot_id, len(direct_rows), quality.cyclic_node_count, view)
 
     return AnalysisResponse(
         snapshot_id=snapshot["id"],
         rule_version=snapshot["rule_version"],
-        scope_note=snapshot["scope_note"],
-        metrics=_metrics(conn, snapshot_id, len(direct_rows), quality.cyclic_node_count, view),
-        concentration=_concentration(conn, snapshot_id, direct_rows, relation_count),
+        scope_note=graph_read.snapshot_scope_note(snapshot["scope_note"]),
+        metrics=metrics,
+        concentration=_concentration((r["direct"] for r in direct_rows), metrics.unique_pair_count),
         data_quality=quality,
-        type_distribution=_type_distribution(conn, snapshot_id, view),
+        type_distribution=graph_read.relation_type_distribution(conn, snapshot_id, view),
         top_upstream=_top_upstream(conn, snapshot_id, direct_rows, TOP_N, view),
         family_distribution=_family_distribution(conn, snapshot_id),
-        cases=_cases(ids),
+        cases=_cases(conn, snapshot_id),
     )
 
 
 def build_diff(conn: sqlite3.Connection, snapshot_id: str) -> DiffResponse:
     """对比同一快照下的「声明图」与「补全图」。
 
-    只算一次分析两次（声明 / 补全），在 2 万条边的量级下 < 0.5s。
+    复用声明图的度数，仅对新增上下游对更新计数。
     """
-    declared = build_analysis(conn, snapshot_id, "declared")
-    completed = build_analysis(conn, snapshot_id, "completed")
+    # Only changed parents can have a new degree. Extra edge types need not add a child.
+    degrees = {r["parent_id"]: r["direct"] for r in _direct_counts(conn, snapshot_id, "declared")}
+    edges_before = graph_read.count_relations(conn, snapshot_id)
+    pairs_before = sum(degrees.values())
+    parents_before = len(degrees)
+    declared = _concentration(degrees.values(), pairs_before)
+    added_rows = conn.execute(
+        """SELECT r.*, EXISTS (SELECT 1 FROM relations base WHERE base.snapshot_id=r.snapshot_id
+              AND base.is_baseline=1 AND base.parent_id=r.parent_id AND base.child_id=r.child_id) AS existing
+           FROM relations r WHERE snapshot_id=? AND origin='candidate' AND status='confirmed'
+           AND is_baseline=0 ORDER BY parent_id,child_id""", (snapshot_id,)
+    ).fetchall()
+    additions = {(r["parent_id"], r["child_id"]) for r in added_rows if not r["existing"]}
+    for parent, _ in additions:
+        degrees[parent] = degrees.get(parent, 0) + 1
+    pairs_after = pairs_before + len(additions)
+    completed = _concentration(degrees.values(), pairs_after)
 
     def delta(name: str, a: float, b: float) -> MetricDelta:
         return MetricDelta(declared=round(a, 4), completed=round(b, 4), delta=round(b - a, 4))
 
     metrics = {
-        "edge_count": delta("edge_count", declared.metrics.edge_count, completed.metrics.edge_count),
-        "unique_pair_count": delta(
-            "unique_pair_count", declared.metrics.unique_pair_count, completed.metrics.unique_pair_count
-        ),
-        "parent_count": delta(
-            "parent_count", declared.metrics.parent_count, completed.metrics.parent_count
-        ),
-        "hhi_scaled": delta(
-            "hhi_scaled", declared.concentration.hhi_scaled, completed.concentration.hhi_scaled
-        ),
-        "top10_share": delta(
-            "top10_share", declared.concentration.top10_share, completed.concentration.top10_share
-        ),
+        "edge_count": delta("edge_count", edges_before, edges_before + len(added_rows)),
+        "unique_pair_count": delta("unique_pair_count", pairs_before, pairs_after),
+        "parent_count": delta("parent_count", parents_before, len(degrees)),
+        "hhi_scaled": delta("hhi_scaled", declared.hhi_scaled, completed.hhi_scaled),
+        "top10_share": delta("top10_share", declared.top10_share, completed.top10_share),
     }
 
-    added_rows = conn.execute(
-        """SELECT * FROM relations
-           WHERE snapshot_id = ? AND origin = 'candidate' AND status = 'confirmed'
-           ORDER BY parent_id, child_id""",
-        (snapshot_id,),
-    ).fetchall()
     pending = conn.execute(
         """SELECT count(*) AS c FROM relations
            WHERE snapshot_id = ? AND origin = 'candidate' AND status = 'pending'""",

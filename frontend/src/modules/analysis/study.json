@@ -1,0 +1,2232 @@
+{
+  "snapshot": "2026-11-11",
+  "panel": {
+    "CN": [
+      "Qwen",
+      "deepseek-ai",
+      "MiniMaxAI",
+      "openbmb"
+    ],
+    "US": [
+      "meta-llama",
+      "google",
+      "microsoft",
+      "openai"
+    ]
+  },
+  "checks": {
+    "source_rows": 3236361,
+    "ids": 3236357,
+    "typed_edges": 967052,
+    "valid_rows": 3234668
+  },
+  "archive": "https://huggingface.co/datasets/hfmlsoc/hub_weekly_snapshots/resolve/6a75ae83be258c1740aa74c504a7752bca979665/models/2026-11-11/models.parquet",
+  "sha256": "0cda1d6f5ca95361cd79caf6fd539d37eb838a22fe1ee076b74dfd349284de77",
+  "labels": "https://huggingface.co/datasets/mmpr/open_model_evolution_data/resolve/fff34c988091632d63afc95346e7489e0115af6a/all_downloads_with_annotations.parquet",
+  "labels_sha256": "4e12b9c1d2bc7efed5270c282b6199fc885549776de5e120dcb5740a43d6ebd8",
+  "results": [
+    {
+      "limit": 0,
+      "text": true,
+      "coverage": [
+        {
+          "yr": 2024,
+          "eligible": 22497,
+          "matched": 5390,
+          "shared": 0
+        },
+        {
+          "yr": 2025,
+          "eligible": 50890,
+          "matched": 21337,
+          "shared": 19
+        },
+        {
+          "yr": 2026,
+          "eligible": 89952,
+          "matched": 50028,
+          "shared": 8
+        }
+      ],
+      "overlap": [
+        {
+          "yr": 2024,
+          "unique_publishers": 1772,
+          "both": 156
+        },
+        {
+          "yr": 2025,
+          "unique_publishers": 5769,
+          "both": 530
+        },
+        {
+          "yr": 2026,
+          "unique_publishers": 14989,
+          "both": 1106
+        }
+      ],
+      "rows": [
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "children": 1468,
+          "publishers": 447,
+          "quantized": 694,
+          "finetune": 631,
+          "adapter": 22,
+          "without_anchor": 230,
+          "largest": "stojchet",
+          "largest_n": 99
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "children": 3922,
+          "publishers": 1481,
+          "quantized": 1566,
+          "finetune": 1920,
+          "adapter": 186,
+          "without_anchor": 1388,
+          "largest": "atsuki-yamaguchi",
+          "largest_n": 104
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "children": 12919,
+          "publishers": 3339,
+          "quantized": 2883,
+          "finetune": 8255,
+          "adapter": 1002,
+          "without_anchor": 1981,
+          "largest": "luckeciano",
+          "largest_n": 678
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "children": 8437,
+          "publishers": 2960,
+          "quantized": 1741,
+          "finetune": 4863,
+          "adapter": 1277,
+          "without_anchor": 3841,
+          "largest": "gsjang",
+          "largest_n": 299
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "children": 36899,
+          "publishers": 11842,
+          "quantized": 6182,
+          "finetune": 12922,
+          "adapter": 17459,
+          "without_anchor": 2464,
+          "largest": "introspection-auditing",
+          "largest_n": 671
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "children": 13137,
+          "publishers": 4253,
+          "quantized": 3041,
+          "finetune": 4895,
+          "adapter": 5067,
+          "without_anchor": 7641,
+          "largest": "alphaedge-ai",
+          "largest_n": 723
+        }
+      ],
+      "organizations": [
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "org": "Qwen",
+          "children": 1238,
+          "publishers": 405
+        },
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "org": "deepseek-ai",
+          "children": 215,
+          "publishers": 52
+        },
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "org": "openbmb",
+          "children": 15,
+          "publishers": 10
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "meta-llama",
+          "children": 2534,
+          "publishers": 1029
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "google",
+          "children": 734,
+          "publishers": 373
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "microsoft",
+          "children": 651,
+          "publishers": 306
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "openai",
+          "children": 3,
+          "publishers": 3
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "Qwen",
+          "children": 11043,
+          "publishers": 2887
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "deepseek-ai",
+          "children": 1907,
+          "publishers": 704
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "openbmb",
+          "children": 52,
+          "publishers": 26
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "MiniMaxAI",
+          "children": 22,
+          "publishers": 13
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "meta-llama",
+          "children": 4596,
+          "publishers": 1429
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "google",
+          "children": 2592,
+          "publishers": 1175
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "microsoft",
+          "children": 995,
+          "publishers": 499
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "openai",
+          "children": 254,
+          "publishers": 119
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "Qwen",
+          "children": 34457,
+          "publishers": 11271
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "deepseek-ai",
+          "children": 1713,
+          "publishers": 699
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "openbmb",
+          "children": 505,
+          "publishers": 240
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "MiniMaxAI",
+          "children": 246,
+          "publishers": 126
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "google",
+          "children": 6406,
+          "publishers": 2522
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "meta-llama",
+          "children": 5499,
+          "publishers": 1421
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "microsoft",
+          "children": 823,
+          "publishers": 458
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "openai",
+          "children": 412,
+          "publishers": 223
+        }
+      ]
+    },
+    {
+      "limit": 0,
+      "text": false,
+      "coverage": [
+        {
+          "yr": 2024,
+          "eligible": 214560,
+          "matched": 125295,
+          "shared": 2
+        },
+        {
+          "yr": 2025,
+          "eligible": 253877,
+          "matched": 62289,
+          "shared": 32
+        },
+        {
+          "yr": 2026,
+          "eligible": 272235,
+          "matched": 110713,
+          "shared": 17
+        }
+      ],
+      "overlap": [
+        {
+          "yr": 2024,
+          "unique_publishers": 8012,
+          "both": 490
+        },
+        {
+          "yr": 2025,
+          "unique_publishers": 16937,
+          "both": 1355
+        },
+        {
+          "yr": 2026,
+          "unique_publishers": 30658,
+          "both": 2629
+        }
+      ],
+      "rows": [
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "children": 72846,
+          "publishers": 1069,
+          "quantized": 1118,
+          "finetune": 876,
+          "adapter": 70707,
+          "without_anchor": 650,
+          "largest": "Krabat",
+          "largest_n": 7135
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "children": 52451,
+          "publishers": 7433,
+          "quantized": 2218,
+          "finetune": 11683,
+          "adapter": 38261,
+          "without_anchor": 45397,
+          "largest": "Krabat",
+          "largest_n": 5049
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "children": 30662,
+          "publishers": 7642,
+          "quantized": 5119,
+          "finetune": 15407,
+          "adapter": 9262,
+          "without_anchor": 4953,
+          "largest": "neural-interactive-proofs",
+          "largest_n": 965
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "children": 31659,
+          "publishers": 10650,
+          "quantized": 3346,
+          "finetune": 19804,
+          "adapter": 7881,
+          "without_anchor": 20409,
+          "largest": "ProbeX",
+          "largest_n": 998
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "children": 72740,
+          "publishers": 21981,
+          "quantized": 14420,
+          "finetune": 29969,
+          "adapter": 27831,
+          "without_anchor": 5485,
+          "largest": "GMorgulis",
+          "largest_n": 1381
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "children": 37990,
+          "publishers": 11306,
+          "quantized": 8971,
+          "finetune": 18376,
+          "adapter": 10399,
+          "without_anchor": 27258,
+          "largest": "alphaedge-ai",
+          "largest_n": 2609
+        }
+      ],
+      "organizations": [
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "org": "Qwen",
+          "children": 72196,
+          "publishers": 917
+        },
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "org": "deepseek-ai",
+          "children": 586,
+          "publishers": 168
+        },
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "org": "openbmb",
+          "children": 64,
+          "publishers": 36
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "google",
+          "children": 37458,
+          "publishers": 2673
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "meta-llama",
+          "children": 7055,
+          "publishers": 2377
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "microsoft",
+          "children": 4678,
+          "publishers": 1929
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "openai",
+          "children": 3264,
+          "publishers": 1224
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "Qwen",
+          "children": 25820,
+          "publishers": 5964
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "deepseek-ai",
+          "children": 4790,
+          "publishers": 2204
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "openbmb",
+          "children": 123,
+          "publishers": 70
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "MiniMaxAI",
+          "children": 40,
+          "publishers": 26
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "meta-llama",
+          "children": 11251,
+          "publishers": 3120
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "google",
+          "children": 11077,
+          "publishers": 4751
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "microsoft",
+          "children": 5689,
+          "publishers": 2146
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "openai",
+          "children": 3643,
+          "publishers": 1543
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "Qwen",
+          "children": 67282,
+          "publishers": 20796
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "deepseek-ai",
+          "children": 3494,
+          "publishers": 1242
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "openbmb",
+          "children": 1054,
+          "publishers": 474
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "MiniMaxAI",
+          "children": 937,
+          "publishers": 520
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "google",
+          "children": 17466,
+          "publishers": 6408
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "meta-llama",
+          "children": 10735,
+          "publishers": 2456
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "openai",
+          "children": 5495,
+          "publishers": 1696
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "microsoft",
+          "children": 4297,
+          "publishers": 1797
+        }
+      ]
+    },
+    {
+      "limit": 1000000,
+      "text": true,
+      "coverage": [
+        {
+          "yr": 2024,
+          "eligible": 16064,
+          "matched": 4374,
+          "shared": 0
+        },
+        {
+          "yr": 2025,
+          "eligible": 32256,
+          "matched": 14293,
+          "shared": 14
+        },
+        {
+          "yr": 2026,
+          "eligible": 62963,
+          "matched": 35576,
+          "shared": 7
+        }
+      ],
+      "overlap": [
+        {
+          "yr": 2024,
+          "unique_publishers": 1446,
+          "both": 142
+        },
+        {
+          "yr": 2025,
+          "unique_publishers": 4141,
+          "both": 431
+        },
+        {
+          "yr": 2026,
+          "unique_publishers": 12150,
+          "both": 912
+        }
+      ],
+      "rows": [
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "children": 1338,
+          "publishers": 400,
+          "quantized": 668,
+          "finetune": 557,
+          "adapter": 7,
+          "without_anchor": 212,
+          "largest": "stojchet",
+          "largest_n": 87
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "children": 3036,
+          "publishers": 1188,
+          "quantized": 1391,
+          "finetune": 1384,
+          "adapter": 82,
+          "without_anchor": 1107,
+          "largest": "yzhuang",
+          "largest_n": 68
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "children": 9471,
+          "publishers": 2692,
+          "quantized": 2600,
+          "finetune": 5570,
+          "adapter": 659,
+          "without_anchor": 1576,
+          "largest": "mlx-community",
+          "largest_n": 197
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "children": 4836,
+          "publishers": 1880,
+          "quantized": 1437,
+          "finetune": 2460,
+          "adapter": 697,
+          "without_anchor": 2251,
+          "largest": "CharlesLi",
+          "largest_n": 145
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "children": 26681,
+          "publishers": 9850,
+          "quantized": 5840,
+          "finetune": 9921,
+          "adapter": 10637,
+          "without_anchor": 2156,
+          "largest": "introspection-auditing",
+          "largest_n": 670
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "children": 8902,
+          "publishers": 3212,
+          "quantized": 2772,
+          "finetune": 3258,
+          "adapter": 2784,
+          "without_anchor": 5373,
+          "largest": "alphaedge-ai",
+          "largest_n": 642
+        }
+      ],
+      "organizations": [
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "org": "Qwen",
+          "children": 1126,
+          "publishers": 361
+        },
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "org": "deepseek-ai",
+          "children": 197,
+          "publishers": 49
+        },
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "org": "openbmb",
+          "children": 15,
+          "publishers": 10
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "meta-llama",
+          "children": 1929,
+          "publishers": 825
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "google",
+          "children": 606,
+          "publishers": 314
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "microsoft",
+          "children": 500,
+          "publishers": 256
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "openai",
+          "children": 1,
+          "publishers": 1
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "Qwen",
+          "children": 7992,
+          "publishers": 2384
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "deepseek-ai",
+          "children": 1506,
+          "publishers": 534
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "openbmb",
+          "children": 49,
+          "publishers": 24
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "MiniMaxAI",
+          "children": 21,
+          "publishers": 12
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "meta-llama",
+          "children": 2585,
+          "publishers": 958
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "google",
+          "children": 1312,
+          "publishers": 666
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "microsoft",
+          "children": 722,
+          "publishers": 350
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "openai",
+          "children": 217,
+          "publishers": 98
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "Qwen",
+          "children": 24546,
+          "publishers": 9338
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "deepseek-ai",
+          "children": 1473,
+          "publishers": 620
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "openbmb",
+          "children": 447,
+          "publishers": 213
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "MiniMaxAI",
+          "children": 236,
+          "publishers": 120
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "google",
+          "children": 4453,
+          "publishers": 1937
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "meta-llama",
+          "children": 3532,
+          "publishers": 1049
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "microsoft",
+          "children": 580,
+          "publishers": 325
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "openai",
+          "children": 340,
+          "publishers": 192
+        }
+      ]
+    },
+    {
+      "limit": 1000000,
+      "text": false,
+      "coverage": [
+        {
+          "yr": 2024,
+          "eligible": 59360,
+          "matched": 11976,
+          "shared": 1
+        },
+        {
+          "yr": 2025,
+          "eligible": 118993,
+          "matched": 28524,
+          "shared": 24
+        },
+        {
+          "yr": 2026,
+          "eligible": 180263,
+          "matched": 74020,
+          "shared": 12
+        }
+      ],
+      "overlap": [
+        {
+          "yr": 2024,
+          "unique_publishers": 4411,
+          "both": 238
+        },
+        {
+          "yr": 2025,
+          "unique_publishers": 8736,
+          "both": 864
+        },
+        {
+          "yr": 2026,
+          "unique_publishers": 23028,
+          "both": 2001
+        }
+      ],
+      "rows": [
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "children": 2300,
+          "publishers": 692,
+          "quantized": 1046,
+          "finetune": 696,
+          "adapter": 431,
+          "without_anchor": 489,
+          "largest": "stojchet",
+          "largest_n": 113
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "children": 9677,
+          "publishers": 3957,
+          "quantized": 1967,
+          "finetune": 5899,
+          "adapter": 1607,
+          "without_anchor": 6337,
+          "largest": "atsuki-yamaguchi",
+          "largest_n": 136
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "children": 16259,
+          "publishers": 4721,
+          "quantized": 4703,
+          "finetune": 7754,
+          "adapter": 3079,
+          "without_anchor": 2926,
+          "largest": "mlx-community",
+          "largest_n": 325
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "children": 12289,
+          "publishers": 4879,
+          "quantized": 2764,
+          "finetune": 6988,
+          "adapter": 2238,
+          "without_anchor": 7992,
+          "largest": "ProbeX",
+          "largest_n": 197
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "children": 49982,
+          "publishers": 17249,
+          "quantized": 13624,
+          "finetune": 19272,
+          "adapter": 16634,
+          "without_anchor": 3896,
+          "largest": "introspection-auditing",
+          "largest_n": 670
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "children": 24050,
+          "publishers": 7780,
+          "quantized": 8044,
+          "finetune": 9949,
+          "adapter": 5866,
+          "without_anchor": 18346,
+          "largest": "alphaedge-ai",
+          "largest_n": 2289
+        }
+      ],
+      "organizations": [
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "org": "Qwen",
+          "children": 1811,
+          "publishers": 573
+        },
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "org": "deepseek-ai",
+          "children": 448,
+          "publishers": 138
+        },
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "org": "openbmb",
+          "children": 41,
+          "publishers": 27
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "meta-llama",
+          "children": 3341,
+          "publishers": 1327
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "google",
+          "children": 2676,
+          "publishers": 1362
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "microsoft",
+          "children": 2188,
+          "publishers": 1065
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "openai",
+          "children": 1475,
+          "publishers": 638
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "Qwen",
+          "children": 13435,
+          "publishers": 4037
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "deepseek-ai",
+          "children": 2791,
+          "publishers": 1080
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "openbmb",
+          "children": 104,
+          "publishers": 54
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "MiniMaxAI",
+          "children": 31,
+          "publishers": 17
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "meta-llama",
+          "children": 4298,
+          "publishers": 1616
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "google",
+          "children": 4001,
+          "publishers": 1791
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "microsoft",
+          "children": 2335,
+          "publishers": 1133
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "openai",
+          "children": 1656,
+          "publishers": 817
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "Qwen",
+          "children": 46110,
+          "publishers": 16311
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "deepseek-ai",
+          "children": 2292,
+          "publishers": 1033
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "openbmb",
+          "children": 881,
+          "publishers": 392
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "MiniMaxAI",
+          "children": 723,
+          "publishers": 386
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "google",
+          "children": 12102,
+          "publishers": 4548
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "meta-llama",
+          "children": 5707,
+          "publishers": 1540
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "openai",
+          "children": 3902,
+          "publishers": 1250
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "microsoft",
+          "children": 2342,
+          "publishers": 1187
+        }
+      ]
+    },
+    {
+      "limit": 500000,
+      "text": true,
+      "coverage": [
+        {
+          "yr": 2024,
+          "eligible": 7913,
+          "matched": 2588,
+          "shared": 0
+        },
+        {
+          "yr": 2025,
+          "eligible": 16207,
+          "matched": 6297,
+          "shared": 4
+        },
+        {
+          "yr": 2026,
+          "eligible": 33641,
+          "matched": 16766,
+          "shared": 7
+        }
+      ],
+      "overlap": [
+        {
+          "yr": 2024,
+          "unique_publishers": 899,
+          "both": 102
+        },
+        {
+          "yr": 2025,
+          "unique_publishers": 2022,
+          "both": 222
+        },
+        {
+          "yr": 2026,
+          "unique_publishers": 7244,
+          "both": 542
+        }
+      ],
+      "rows": [
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "children": 896,
+          "publishers": 284,
+          "quantized": 528,
+          "finetune": 316,
+          "adapter": 3,
+          "without_anchor": 106,
+          "largest": "unsloth",
+          "largest_n": 48
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "children": 1692,
+          "publishers": 717,
+          "quantized": 943,
+          "finetune": 648,
+          "adapter": 33,
+          "without_anchor": 648,
+          "largest": "MaziyarPanahi",
+          "largest_n": 63
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "children": 4310,
+          "publishers": 1412,
+          "quantized": 2005,
+          "finetune": 1876,
+          "adapter": 162,
+          "without_anchor": 875,
+          "largest": "mlx-community",
+          "largest_n": 197
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "children": 1991,
+          "publishers": 832,
+          "quantized": 930,
+          "finetune": 916,
+          "adapter": 119,
+          "without_anchor": 1001,
+          "largest": "CharlesLi",
+          "largest_n": 96
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "children": 12861,
+          "publishers": 5907,
+          "quantized": 4963,
+          "finetune": 5137,
+          "adapter": 2592,
+          "without_anchor": 1476,
+          "largest": "HYU-NLP-EVAL",
+          "largest_n": 160
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "children": 3912,
+          "publishers": 1879,
+          "quantized": 1705,
+          "finetune": 1510,
+          "adapter": 654,
+          "without_anchor": 2606,
+          "largest": "arithmetic-circuit-overloading",
+          "largest_n": 157
+        }
+      ],
+      "organizations": [
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "org": "Qwen",
+          "children": 790,
+          "publishers": 251
+        },
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "org": "deepseek-ai",
+          "children": 99,
+          "publishers": 41
+        },
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "org": "openbmb",
+          "children": 7,
+          "publishers": 6
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "meta-llama",
+          "children": 1044,
+          "publishers": 498
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "google",
+          "children": 377,
+          "publishers": 207
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "microsoft",
+          "children": 270,
+          "publishers": 141
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "openai",
+          "children": 1,
+          "publishers": 1
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "Qwen",
+          "children": 3484,
+          "publishers": 1221
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "deepseek-ai",
+          "children": 825,
+          "publishers": 318
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "openbmb",
+          "children": 31,
+          "publishers": 15
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "MiniMaxAI",
+          "children": 19,
+          "publishers": 12
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "meta-llama",
+          "children": 990,
+          "publishers": 444
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "google",
+          "children": 469,
+          "publishers": 249
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "microsoft",
+          "children": 378,
+          "publishers": 174
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "openai",
+          "children": 154,
+          "publishers": 72
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "Qwen",
+          "children": 11397,
+          "publishers": 5509
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "deepseek-ai",
+          "children": 936,
+          "publishers": 452
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "openbmb",
+          "children": 346,
+          "publishers": 183
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "MiniMaxAI",
+          "children": 194,
+          "publishers": 97
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "google",
+          "children": 2044,
+          "publishers": 1167
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "meta-llama",
+          "children": 1308,
+          "publishers": 552
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "microsoft",
+          "children": 335,
+          "publishers": 190
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "openai",
+          "children": 227,
+          "publishers": 140
+        }
+      ]
+    },
+    {
+      "limit": 500000,
+      "text": false,
+      "coverage": [
+        {
+          "yr": 2024,
+          "eligible": 28632,
+          "matched": 5021,
+          "shared": 1
+        },
+        {
+          "yr": 2025,
+          "eligible": 67584,
+          "matched": 13002,
+          "shared": 14
+        },
+        {
+          "yr": 2026,
+          "eligible": 106133,
+          "matched": 38486,
+          "shared": 10
+        }
+      ],
+      "overlap": [
+        {
+          "yr": 2024,
+          "unique_publishers": 1873,
+          "both": 149
+        },
+        {
+          "yr": 2025,
+          "unique_publishers": 4299,
+          "both": 434
+        },
+        {
+          "yr": 2026,
+          "unique_publishers": 14389,
+          "both": 1305
+        }
+      ],
+      "rows": [
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "children": 1336,
+          "publishers": 411,
+          "quantized": 825,
+          "finetune": 395,
+          "adapter": 49,
+          "without_anchor": 263,
+          "largest": "mradermacher",
+          "largest_n": 106
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "children": 3686,
+          "publishers": 1611,
+          "quantized": 1387,
+          "finetune": 1832,
+          "adapter": 380,
+          "without_anchor": 2070,
+          "largest": "QuantFactory",
+          "largest_n": 94
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "children": 7992,
+          "publishers": 2614,
+          "quantized": 3666,
+          "finetune": 3108,
+          "adapter": 893,
+          "without_anchor": 1585,
+          "largest": "mlx-community",
+          "largest_n": 320
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "children": 5024,
+          "publishers": 2119,
+          "quantized": 1936,
+          "finetune": 2676,
+          "adapter": 351,
+          "without_anchor": 3445,
+          "largest": "unsloth",
+          "largest_n": 154
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "children": 27265,
+          "publishers": 11240,
+          "quantized": 11704,
+          "finetune": 10155,
+          "adapter": 5100,
+          "without_anchor": 2877,
+          "largest": "mlx-community",
+          "largest_n": 265
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "children": 11231,
+          "publishers": 4454,
+          "quantized": 5308,
+          "finetune": 4620,
+          "adapter": 1181,
+          "without_anchor": 9466,
+          "largest": "alphaedge-ai",
+          "largest_n": 814
+        }
+      ],
+      "organizations": [
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "org": "Qwen",
+          "children": 1073,
+          "publishers": 329
+        },
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "org": "deepseek-ai",
+          "children": 241,
+          "publishers": 102
+        },
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "org": "openbmb",
+          "children": 22,
+          "publishers": 15
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "meta-llama",
+          "children": 1617,
+          "publishers": 696
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "google",
+          "children": 964,
+          "publishers": 520
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "microsoft",
+          "children": 713,
+          "publishers": 392
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "openai",
+          "children": 395,
+          "publishers": 206
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "Qwen",
+          "children": 6461,
+          "publishers": 2236
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "deepseek-ai",
+          "children": 1487,
+          "publishers": 605
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "openbmb",
+          "children": 70,
+          "publishers": 33
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "MiniMaxAI",
+          "children": 28,
+          "publishers": 16
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "google",
+          "children": 1775,
+          "publishers": 784
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "meta-llama",
+          "children": 1580,
+          "publishers": 719
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "microsoft",
+          "children": 900,
+          "publishers": 467
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "openai",
+          "children": 770,
+          "publishers": 387
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "Qwen",
+          "children": 24401,
+          "publishers": 10463
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "deepseek-ai",
+          "children": 1503,
+          "publishers": 784
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "openbmb",
+          "children": 719,
+          "publishers": 335
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "MiniMaxAI",
+          "children": 655,
+          "publishers": 347
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "google",
+          "children": 5998,
+          "publishers": 2760
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "openai",
+          "children": 2218,
+          "publishers": 711
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "meta-llama",
+          "children": 1767,
+          "publishers": 754
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "microsoft",
+          "children": 1250,
+          "publishers": 649
+        }
+      ]
+    },
+    {
+      "limit": 20000,
+      "text": true,
+      "coverage": [
+        {
+          "yr": 2024,
+          "eligible": 498,
+          "matched": 255,
+          "shared": 0
+        },
+        {
+          "yr": 2025,
+          "eligible": 635,
+          "matched": 425,
+          "shared": 1
+        },
+        {
+          "yr": 2026,
+          "eligible": 1278,
+          "matched": 495,
+          "shared": 0
+        }
+      ],
+      "overlap": [
+        {
+          "yr": 2024,
+          "unique_publishers": 62,
+          "both": 12
+        },
+        {
+          "yr": 2025,
+          "unique_publishers": 76,
+          "both": 19
+        },
+        {
+          "yr": 2026,
+          "unique_publishers": 293,
+          "both": 15
+        }
+      ],
+      "rows": [
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "children": 115,
+          "publishers": 24,
+          "quantized": 90,
+          "finetune": 24,
+          "adapter": 1,
+          "without_anchor": 11,
+          "largest": "unsloth",
+          "largest_n": 25
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "children": 140,
+          "publishers": 50,
+          "quantized": 89,
+          "finetune": 50,
+          "adapter": 0,
+          "without_anchor": 40,
+          "largest": "unsloth",
+          "largest_n": 21
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "children": 304,
+          "publishers": 62,
+          "quantized": 245,
+          "finetune": 57,
+          "adapter": 0,
+          "without_anchor": 59,
+          "largest": "unsloth",
+          "largest_n": 69
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "children": 122,
+          "publishers": 33,
+          "quantized": 89,
+          "finetune": 32,
+          "adapter": 0,
+          "without_anchor": 88,
+          "largest": "unsloth",
+          "largest_n": 39
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "children": 423,
+          "publishers": 256,
+          "quantized": 306,
+          "finetune": 100,
+          "adapter": 11,
+          "without_anchor": 73,
+          "largest": "saidutta69",
+          "largest_n": 22
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "children": 72,
+          "publishers": 52,
+          "quantized": 52,
+          "finetune": 19,
+          "adapter": 1,
+          "without_anchor": 69,
+          "largest": "mlx-community",
+          "largest_n": 5
+        }
+      ],
+      "organizations": [
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "org": "Qwen",
+          "children": 104,
+          "publishers": 22
+        },
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "org": "deepseek-ai",
+          "children": 11,
+          "publishers": 6
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "meta-llama",
+          "children": 100,
+          "publishers": 42
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "microsoft",
+          "children": 21,
+          "publishers": 12
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "google",
+          "children": 19,
+          "publishers": 8
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "Qwen",
+          "children": 245,
+          "publishers": 56
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "deepseek-ai",
+          "children": 56,
+          "publishers": 15
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "MiniMaxAI",
+          "children": 3,
+          "publishers": 1
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "meta-llama",
+          "children": 34,
+          "publishers": 17
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "google",
+          "children": 33,
+          "publishers": 11
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "microsoft",
+          "children": 29,
+          "publishers": 10
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "openai",
+          "children": 26,
+          "publishers": 13
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "Qwen",
+          "children": 350,
+          "publishers": 223
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "deepseek-ai",
+          "children": 45,
+          "publishers": 33
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "openbmb",
+          "children": 15,
+          "publishers": 13
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "MiniMaxAI",
+          "children": 13,
+          "publishers": 8
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "google",
+          "children": 62,
+          "publishers": 43
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "openai",
+          "children": 5,
+          "publishers": 5
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "meta-llama",
+          "children": 3,
+          "publishers": 3
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "microsoft",
+          "children": 2,
+          "publishers": 2
+        }
+      ]
+    },
+    {
+      "limit": 20000,
+      "text": false,
+      "coverage": [
+        {
+          "yr": 2024,
+          "eligible": 1002,
+          "matched": 373,
+          "shared": 0
+        },
+        {
+          "yr": 2025,
+          "eligible": 1672,
+          "matched": 831,
+          "shared": 3
+        },
+        {
+          "yr": 2026,
+          "eligible": 5277,
+          "matched": 1896,
+          "shared": 0
+        }
+      ],
+      "overlap": [
+        {
+          "yr": 2024,
+          "unique_publishers": 97,
+          "both": 16
+        },
+        {
+          "yr": 2025,
+          "unique_publishers": 184,
+          "both": 26
+        },
+        {
+          "yr": 2026,
+          "unique_publishers": 774,
+          "both": 60
+        }
+      ],
+      "rows": [
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "children": 146,
+          "publishers": 29,
+          "quantized": 118,
+          "finetune": 26,
+          "adapter": 1,
+          "without_anchor": 20,
+          "largest": "unsloth",
+          "largest_n": 25
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "children": 227,
+          "publishers": 84,
+          "quantized": 138,
+          "finetune": 85,
+          "adapter": 2,
+          "without_anchor": 107,
+          "largest": "unsloth",
+          "largest_n": 23
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "children": 539,
+          "publishers": 119,
+          "quantized": 400,
+          "finetune": 122,
+          "adapter": 12,
+          "without_anchor": 78,
+          "largest": "unsloth",
+          "largest_n": 125
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "children": 295,
+          "publishers": 91,
+          "quantized": 182,
+          "finetune": 107,
+          "adapter": 1,
+          "without_anchor": 239,
+          "largest": "unsloth",
+          "largest_n": 74
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "children": 1473,
+          "publishers": 675,
+          "quantized": 988,
+          "finetune": 341,
+          "adapter": 125,
+          "without_anchor": 277,
+          "largest": "unsloth",
+          "largest_n": 66
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "children": 423,
+          "publishers": 159,
+          "quantized": 283,
+          "finetune": 132,
+          "adapter": 5,
+          "without_anchor": 412,
+          "largest": "unsloth",
+          "largest_n": 37
+        }
+      ],
+      "organizations": [
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "org": "Qwen",
+          "children": 126,
+          "publishers": 27
+        },
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "org": "deepseek-ai",
+          "children": 19,
+          "publishers": 7
+        },
+        {
+          "yr": 2024,
+          "panel": "CN",
+          "org": "openbmb",
+          "children": 1,
+          "publishers": 1
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "meta-llama",
+          "children": 120,
+          "publishers": 47
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "microsoft",
+          "children": 45,
+          "publishers": 29
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "google",
+          "children": 31,
+          "publishers": 19
+        },
+        {
+          "yr": 2024,
+          "panel": "US",
+          "org": "openai",
+          "children": 31,
+          "publishers": 9
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "Qwen",
+          "children": 461,
+          "publishers": 111
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "deepseek-ai",
+          "children": 74,
+          "publishers": 20
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "MiniMaxAI",
+          "children": 3,
+          "publishers": 1
+        },
+        {
+          "yr": 2025,
+          "panel": "CN",
+          "org": "openbmb",
+          "children": 1,
+          "publishers": 1
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "google",
+          "children": 136,
+          "publishers": 37
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "openai",
+          "children": 62,
+          "publishers": 33
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "meta-llama",
+          "children": 56,
+          "publishers": 23
+        },
+        {
+          "yr": 2025,
+          "panel": "US",
+          "org": "microsoft",
+          "children": 41,
+          "publishers": 20
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "Qwen",
+          "children": 1196,
+          "publishers": 568
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "MiniMaxAI",
+          "children": 138,
+          "publishers": 89
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "deepseek-ai",
+          "children": 102,
+          "publishers": 66
+        },
+        {
+          "yr": 2026,
+          "panel": "CN",
+          "org": "openbmb",
+          "children": 37,
+          "publishers": 25
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "google",
+          "children": 310,
+          "publishers": 125
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "microsoft",
+          "children": 58,
+          "publishers": 19
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "openai",
+          "children": 44,
+          "publishers": 22
+        },
+        {
+          "yr": 2026,
+          "panel": "US",
+          "org": "meta-llama",
+          "children": 11,
+          "publishers": 10
+        }
+      ]
+    }
+  ]
+}

@@ -1,8 +1,5 @@
 import { api, buildQuery } from '@/shared/api'
-import type { AnalysisResponse, DiffResponse, ItemList, Snapshot } from '@/shared/types'
-
-export const fetchAnalysis = (snapshotId?: string) =>
-  api<AnalysisResponse>(`/api/analysis${buildQuery({ snapshot_id: snapshotId })}`)
+import type { DiffResponse } from '@/shared/types'
 
 export const fetchDiff = (snapshotId?: string) =>
   api<DiffResponse>(`/api/diff${buildQuery({ snapshot_id: snapshotId })}`)
@@ -10,4 +7,12 @@ export const fetchDiff = (snapshotId?: string) =>
 export const exportCsvUrl = (view: 'declared' | 'completed', snapshotId?: string) =>
   `/api/analysis/export.csv${buildQuery({ snapshot_id: snapshotId, view })}`
 
-export const fetchSnapshots = () => api<ItemList<Snapshot>>('/api/snapshots')
+export interface SnapshotTrends {
+  snapshot_id: string
+  snapshot_date: string
+  months: string[]
+  series: { family: string; before_window: number; monthly: number[]; undated: number }[]
+}
+
+export const fetchTrends = (snapshotId: string) =>
+  api<SnapshotTrends>(`/api/catalog/trends${buildQuery({ snapshot_id: snapshotId })}`)

@@ -10,7 +10,7 @@
     任务 4  核验与补全        modules/evidence/verification
                                                   /api/candidates /api/relations/{id}
                                                   /api/relations/{id}/reviews
-    扩展    大图 Galaxy       modules/galaxy    待接入，不在 v5 验收范围
+    扩展    大图 Galaxy       modules/galaxy    /api/galaxy
 
 公共部分（app、shared/contracts.py、shared/db.py）由四人共同约定；
 shared/graph_read.py 由任务 2 维护。其他人只加一行 include_router。
@@ -29,6 +29,7 @@ from modules.analysis.router import router as analysis_router
 from modules.catalog.router import router as catalog_router
 from modules.catalog.data_router import router as data_router
 from modules.evidence.router import router as evidence_router
+from modules.galaxy.router import router as galaxy_router
 from modules.lineage.router import router as lineage_router
 from shared import config, graph_read
 from shared.contracts import HealthResponse, MetaResponse
@@ -60,11 +61,11 @@ def _health() -> HealthResponse:
 
 def create_app() -> FastAPI:
     app = FastAPI(
-        title="AI 模型供应链交互与分析平台",
+        title="Model Lineage API",
         version="0.2.0",
         description=(
-            "开放模型谱系查询与证据核验平台。四个工作包：目录与数据/分析、谱系图、证据检索、自动核验与补全。"
-            "接口契约见 docs/CONTRACTS.md。"
+            "Explore declared model dependencies and evidence-supported additions across versioned snapshots. "
+            "See docs/CONTRACTS.md for the interface contract."
         ),
     )
     install_error_handlers(app)
@@ -82,7 +83,7 @@ def create_app() -> FastAPI:
     app.include_router(lineage_router)
     app.include_router(evidence_router)
     app.include_router(analysis_router)
-    # TODO(C): app.include_router(galaxy_router)
+    app.include_router(galaxy_router)
 
     @app.get("/api/health", response_model=HealthResponse, tags=["shared"])
     def health() -> HealthResponse:
@@ -90,7 +91,7 @@ def create_app() -> FastAPI:
 
     @app.get("/api/meta", response_model=MetaResponse, tags=["shared"])
     def meta() -> MetaResponse:
-        """给前端和文档用的常量，避免前后端各写一份上限。"""
+        """Limits and relation types used by the client."""
         return MetaResponse(
             max_page_size=config.MAX_PAGE_SIZE,
             max_depth=config.MAX_DEPTH,

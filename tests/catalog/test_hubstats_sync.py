@@ -81,6 +81,11 @@ def test_sync_versions_are_reproducible(client, monkeypatch, tmp_path, remote_pa
         "model_id": "org/independent", "snapshot_id": sample["snapshot_id"],
     }).status_code == 404
 
+    cached = client.post("/api/hubstats/sync", json={"limit": 2}).json()
+    assert not cached["updated"] and cached["snapshot_id"] == sample["snapshot_id"]
+    assert client.get("/api/model", params={"model_id": "org/independent"}).status_code == 404
+    client.post("/api/hubstats/sync", json={"limit": 0}).raise_for_status()
+
     version[:] = ["b" * 40, "2026-11-25", "0" * 64]
     rejected = client.post("/api/hubstats/sync", json={"limit": 2})
     assert rejected.status_code == 502
@@ -93,6 +98,15 @@ def test_sync_versions_are_reproducible(client, monkeypatch, tmp_path, remote_pa
     latest = client.post("/api/hubstats/sync", json={"limit": 2}).json()
     assert latest["updated"]
     assert client.get("/api/health").json()["snapshot_id"] == latest["snapshot_id"]
-    history = client.get("/api/snapshots").json()["items"]
-    assert len(history) == 3
-    assert history[0]["source"] == "hubstats:" + "b" * 40
+    active, = client.get("/api/snapshots").json()["items"]
+    assert active["id"] == latest["snapshot_id"]
+    assert active["source"] == "hubstats:" + "b" * 40
+    assert client.get("/api/galaxy").json()["snapshot_id"] == latest["snapshot_id"]
+
+    repeated = client.post("/api/hubstats/sync", json={"limit": 2}).json()
+    assert repeated["updated"] is False
+    assert client.get("/api/health").json()["snapshot_id"] == repeated["snapshot_id"]
+    history = client.get("/api/snapshots?history=true").json()
+    assert history["items"][0]["id"] == repeated["snapshot_id"]
+    assert sample["snapshot_id"] in {item["id"] for item in history["items"]}
+    assert client.get("/api/health").json()["snapshot_id"] == repeated["snapshot_id"]

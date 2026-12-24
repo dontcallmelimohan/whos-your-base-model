@@ -50,7 +50,7 @@ class SourceScan:
 def load_local_cards(path: Path | None = None) -> list[dict]:
     target = path or config.fixtures_dir() / "model_cards.json"
     if not target.is_file():
-        raise not_ready(f"模型卡索引不存在: {target.name}")
+        raise not_ready(f"Model-card index not found: {target.name}")
     return json.loads(target.read_text(encoding="utf-8"))["cards"]
 
 
@@ -102,7 +102,7 @@ def read_url(url):
     with urlopen(Request(url, headers={"User-Agent": "whos-your-base-model/1"}), timeout=8) as res:
         data = res.read(MAX_BYTES + 1)
         if len(data) > MAX_BYTES:
-            raise ValueError("文件超过 2 MiB")
+            raise ValueError("File exceeds 2 MiB.")
         return data.decode("utf-8-sig")
 
 
@@ -125,7 +125,7 @@ def _read(scan, model_id, url):
 def collect_hf_documents(model_id: str, files=HF_FILES, revision: str | None = None) -> SourceScan:
     scan = SourceScan()
     if not ID.fullmatch(model_id) or ".." in model_id:
-        scan.failures.append(SourceFailure(model_id, "Hub", "unsupported", "无效的仓库 ID"))
+        scan.failures.append(SourceFailure(model_id, "Hub", "unsupported", "Invalid repository ID."))
         return scan
     url = f"https://huggingface.co/api/models/{model_id}"
     if revision:
@@ -137,7 +137,7 @@ def collect_hf_documents(model_id: str, files=HF_FILES, revision: str | None = N
         metadata = json.loads(raw)
         sha = metadata["sha"]
         if not re.fullmatch(r"[a-f0-9]{40}", sha):
-            raise ValueError("缺少仓库提交 SHA")
+            raise ValueError("Repository commit SHA is unavailable.")
         names = {entry["rfilename"] for entry in metadata["siblings"]}
     except (ValueError, TypeError, KeyError) as exc:
         scan.failures.append(SourceFailure(model_id, url, "unsupported", str(exc)))

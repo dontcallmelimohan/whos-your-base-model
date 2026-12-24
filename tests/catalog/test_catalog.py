@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing
+
+from modules.catalog.service import search_models
+from shared.db import init_schema
+
 
 def test_health_reports_seeded_snapshot(client):
     body = client.get("/api/health").json()
@@ -31,6 +37,44 @@ def test_search_no_result_returns_empty_list(client):
     body = client.get("/api/models", params={"q": "no-such-model-xyz"}).json()
     assert body["total"] == 0
     assert body["items"] == []
+
+
+def test_relevance_prioritizes_case_insensitive_exact_model_ids(client):
+    response = client.get("/api/models", params={
+        "q": "qwen/qwen2.5-7b", "sort": "relevance", "page_size": 1, "ascending": True,
+    })
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total"] > 1
+    assert data["items"][0]["model_id"] == "Qwen/Qwen2.5-7B"
+
+
+def test_relevance_surfaces_infix_matches_from_smaller_organizations():
+    models = [
+        ("deep-lab/deep-v1", 100),
+        ("deep-lab/deep-v2", 90),
+        ("deep-lab/deep-v3", 80),
+        ("deep-lab/unrelated", 1_000),
+        ("other-lab/deep-v1", 10),
+        ("tiny-lab/compact-deep-test", 1),
+        ("demo/deep", 0),
+    ]
+    with closing(sqlite3.connect(":memory:")) as conn:
+        conn.row_factory = sqlite3.Row
+        init_schema(conn)
+        conn.executemany(
+            "INSERT INTO models (snapshot_id, model_id, downloads) VALUES ('lookup', ?, ?)", models
+        )
+        first, total = search_models(conn, "lookup", "DEEP", 1, 4, sort="relevance")
+        second, _ = search_models(conn, "lookup", "DEEP", 2, 4, sort="relevance")
+
+    assert total == len(models)
+    assert [item.model_id for item in first] == [
+        "demo/deep", "deep-lab/deep-v1", "deep-lab/deep-v2", "tiny-lab/compact-deep-test",
+    ]
+    assert [item.model_id for item in second] == [
+        "other-lab/deep-v1", "deep-lab/deep-v3", "deep-lab/unrelated",
+    ]
 
 
 def test_search_filters_by_family_and_ghost(client):

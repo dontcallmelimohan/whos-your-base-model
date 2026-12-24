@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { errorText } from '@/shared/api'
-import { verifyModel, localBatch, readVerification, latestVerification } from './api'
-import { VERDICT_LABEL, INSUFFICIENT_REASON_LABEL, SOURCE_STATUS_LABEL, type VerificationResult } from './fields'
+import ModelCombobox from '@/shared/ModelCombobox.vue'
+import { modelSearchTerm } from '@/shared/models'
+import { relationLabel } from '@/shared/relationLabels'
+import { deepSeekStatus, verifyModel, localBatch, readVerification, latestVerification } from './api'
+import { VERDICT_LABEL, INSUFFICIENT_REASON_LABEL, SOURCE_STATUS_LABEL, type VerificationResult } from '@/shared/evidenceFields'
 
 const props = defineProps<{ snapshot: string }>()
 const emit = defineEmits<{ refresh: [] }>()
@@ -11,19 +14,29 @@ const route = useRoute()
 const model = ref('')
 const parent = ref('')
 const online = ref(true)
+const useLlm = ref(false)
+const provider = ref<{ configured: boolean; model: string }>()
+onMounted(async () => { provider.value = await deepSeekStatus().catch(() => undefined) })
+const llmMessages: Record<string, string> = {
+  no_excerpts: 'No eligible source passages. No request sent.',
+  not_configured: 'The server has no API key.',
+  http_error: 'DeepSeek declined the request.',
+  invalid_response: 'Could not validate the response.',
+  unavailable: 'Could not reach DeepSeek.',
+}
 const busy = ref(false)
 const message = ref('')
 const error = ref('')
 const result = ref<VerificationResult | null>(null)
 const batchLimit = ref(50)
-const labels = { declared: '已声明', undeclared: '未声明', unreadable: '未能读取', conflict: '来源不一致' }
-const graphLabels: Record<string, string> = { declared: '基线声明', confirmed: '已进入补全图',
-  rejected: '已驳回', absent: '未入图', unknown: '未入图' }
+const labels = { declared: 'Declared', undeclared: 'No declaration', unreadable: 'Unavailable', conflict: 'Conflicting sources' }
+const graphLabels: Record<string, string> = { declared: 'Declared edge', confirmed: 'Added to augmented graph',
+  rejected: 'Rejected', absent: 'Excluded', unknown: 'Excluded' }
 const url = (s: string | undefined | null) => s && /^https?:\/\//i.test(s) ? s : undefined
 let generation = 0
 watch(
   [() => props.snapshot, () => route.query.model, () => route.query.parent, () => route.query.run,
-    () => route.query.snapshot ?? route.query.snapshot_id],
+    () => route.query.snapshot],
   async ([sid, modelId, parentId, runId, requestedSnapshot]) => {
     if (route.name !== 'evidence') return
     const ticket = ++generation
@@ -57,9 +70,9 @@ async function execute(batch = false) {
   try {
     if (batch) {
       const summary = await localBatch(props.snapshot, batchLimit.value)
-      if (ticket === generation) message.value = `已检查 ${summary.scanned_models} 个模型，新增 ${summary.created_candidates} 条候选关系。`
+      if (ticket === generation) message.value = `Checked ${summary.scanned_models} models and found ${summary.created_candidates} new candidates.`
     } else {
-      const report = await verifyModel(model.value.trim(), parent.value.trim(), props.snapshot, online.value)
+      const report = await verifyModel(modelSearchTerm(model.value), modelSearchTerm(parent.value), props.snapshot, online.value, useLlm.value)
       if (ticket === generation) result.value = report
     }
     if (ticket === generation) emit('refresh')
@@ -71,54 +84,80 @@ function focusEvidence(id: string) { document.getElementById(id)?.scrollIntoView
 
 <template>
   <form class="panel verify-form" @submit.prevent="execute()">
-    <label>当前模型<input v-model="model" required placeholder="组织名/模型名" /></label>
-    <label>指定上游（选填）<input v-model="parent" placeholder="留空检查所有直接上游" /></label>
-    <label class="online"><input v-model="online" type="checkbox" /> 缺少材料时补查 Hugging Face</label>
-    <button :disabled="busy || !snapshot">{{ busy ? '正在检索…' : '运行核验' }}</button>
+    <ModelCombobox v-model="model" class="verify-model-field" label="Model ID"
+      :snapshot-id="snapshot" placeholder="organization/model" required popup />
+    <ModelCombobox v-model="parent" class="verify-model-field" label="Parent model ID (optional)"
+      :snapshot-id="snapshot" placeholder="All declared parents" popup />
+    <div class="source-options">
+      <label class="online"><input v-model="online" type="checkbox" /> Look up missing sources on Hugging Face</label>
+      <label class="online"><input v-model="useLlm" type="checkbox" :disabled="!provider?.configured || busy" />
+        DeepSeek · find additional passages
+      </label>
+      <small class="muted">{{ provider?.configured
+        ? 'Sends the model ID and selected excerpts to DeepSeek. API charges may apply.'
+        : 'Set DEEPSEEK_API_KEY on the server to enable assisted search.' }}</small>
+    </div>
+    <button :disabled="busy || !snapshot">{{ busy ? 'Checking sources…' : 'Verify' }}</button>
   </form>
-  <details class="batch"><summary>本地批处理</summary>
+  <details class="batch"><summary>Local batch verification</summary>
     <form @submit.prevent="execute(true)" class="row">
-      <label>最多检查 <input type="number" v-model.number="batchLimit" min="1" max="1000" required /> 个模型</label>
-      <button class="ghost" :disabled="busy || !snapshot">运行批处理</button>
+      <label>Model limit <input type="number" v-model.number="batchLimit" min="1" max="1000" required /></label>
+      <button class="ghost" :disabled="busy || !snapshot">Run batch</button>
     </form>
   </details>
   <p role="status" v-if="message">{{ message }}</p><p role="alert" v-if="error">{{ error }}</p>
   <article v-if="result" class="panel report">
     <header><h2>{{ result.model_id }}</h2>
-      <RouterLink :to="{ path: '/analysis', query: { snapshot } }">查看同快照差分 →</RouterLink>
+      <RouterLink :to="{ name: 'analysis', query: { snapshot } }">View graph changes</RouterLink>
     </header>
-    <small>核验记录 #{{ result.run_id }} · {{ result.snapshot_id }}</small>
-    <details v-if="result.parent_fields.length"><summary>快照中的原始上游字段</summary>
+    <small>Verification run #{{ result.run_id }} · {{ result.snapshot_id }}</small>
+    <details v-if="result.parent_fields.length"><summary>Snapshot parent fields</summary>
       <div v-for="group in result.parent_fields" :key="group.revision">
         <code>{{ group.revision }}</code><pre>{{ JSON.stringify(group.fields, null, 2) }}</pre>
       </div>
     </details>
-    <p v-if="result.insufficient_reason">证据不足 · {{ INSUFFICIENT_REASON_LABEL[result.insufficient_reason] }}</p>
+    <p v-if="result.insufficient_reason">Insufficient evidence · {{ INSUFFICIENT_REASON_LABEL[result.insufficient_reason] }}</p>
     <div v-for="d in result.relations" :key="d.relation_id" class="finding">
-      <b>{{ VERDICT_LABEL[d.verdict] }}</b> · {{ d.relation_type }} · <code>{{ d.parent_id }}</code>
-      <div>{{ d.reason }} · {{ d.version_aligned ? '版本已对齐' : '版本未对齐' }} · {{ graphLabels[d.graph_status] }}</div>
+      <b>{{ VERDICT_LABEL[d.verdict] }}</b> · {{ relationLabel(d.relation_type) }} · <code>{{ d.parent_id }}</code>
+      <div>{{ d.reason }} · {{ d.version_aligned ? 'Version aligned' : 'Version mismatch' }} · {{ graphLabels[d.graph_status] }}</div>
       <span v-if="d.insufficient_reason">{{ INSUFFICIENT_REASON_LABEL[d.insufficient_reason] }} · </span>
       <button class="ghost" v-for="id in d.evidence_ids" :key="id" @click="focusEvidence(id)">{{ id }}</button>
     </div>
-    <RouterLink :to="{ path: '/lineage', query: { model: result.model_id, snapshot, view: 'completed' } }">查看补全谱系 →</RouterLink>
-    <h3>证据原文</h3>
+    <RouterLink :to="{ name: 'lineage', query: { model: result.model_id, snapshot, view: 'completed' } }">View augmented graph</RouterLink>
+    <section v-if="result.llm" class="assisted">
+      <h3>DeepSeek · suggested passages</h3>
+      <small>{{ result.llm.model }} · {{ result.llm.excerpts }} excerpts · {{ result.llm.rejected }} discarded</small>
+      <p v-if="result.llm.status !== 'ok'" role="status">{{ llmMessages[result.llm.status] }}
+        {{ result.llm.http_status ? 'HTTP ' + result.llm.http_status : '' }} Rule results are unchanged.</p>
+      <p v-else-if="!result.llm.hints.length">No matching passages found.</p>
+      <p v-else>Quotes matched the source text. Suggested relationships require review and do not add edges.</p>
+      <div v-for="(hint,i) in result.llm.hints" :key="i" class="quote">
+        <strong>{{ hint.parent_id }}</strong> · {{ relationLabel(hint.relation_type) }}
+        <blockquote>{{ hint.quote }}</blockquote>
+        <small>{{ hint.locator }} · {{ hint.revision || 'Unknown version' }} ·
+          {{ hint.version_aligned ? 'Snapshot-aligned' : 'Revision mismatch' }}</small>
+        <a v-if="url(hint.source_path)" :href="url(hint.source_path)" target="_blank" rel="noopener">Open source ↗</a>
+        <small v-else>{{ hint.source_path }}</small>
+      </div>
+    </section>
+    <h3>Source excerpts</h3>
     <div v-for="item in result.evidence" :key="item.id" :id="item.id" class="quote">
-      <blockquote>{{ item.quote }}</blockquote><small>{{ item.id }} · {{ item.locator }} · {{ item.revision || '版本未知' }} · {{ item.version_aligned ? '同快照证据' : '未对齐版本' }}</small>
-      <a v-if="url(item.source_path)" :href="url(item.source_path)" target="_blank" rel="noopener">查看来源文件 ↗</a>
+      <blockquote>{{ item.quote }}</blockquote><small>{{ item.id }} · {{ item.locator }} · {{ item.revision || 'Revision unknown' }} · {{ item.version_aligned ? 'Snapshot-aligned' : 'Revision mismatch' }}</small>
+      <a v-if="url(item.source_path)" :href="url(item.source_path)" target="_blank" rel="noopener">Open source ↗</a>
       <code v-else>{{ item.source_path }}</code>
     </div>
-    <h3>许可证声明</h3>
+    <h3>License declarations</h3>
     <div v-for="repo in result.licenses" :key="repo.model_id" class="finding">
       <strong>{{ repo.model_id }}</strong> · {{ labels[repo.status] }}
       <div v-for="(row, i) in repo.declarations" :key="i">
         {{ [row.license, row.license_name, row.license_link].filter(Boolean).join(' · ') }}
-        <small>{{ row.revision || '版本未知' }} ·
-          <a v-if="url(row.source_path)" :href="url(row.source_path)" target="_blank" rel="noopener">来源文件 ↗</a>
+        <small>{{ row.revision || 'Revision unknown' }} ·
+          <a v-if="url(row.source_path)" :href="url(row.source_path)" target="_blank" rel="noopener">Source ↗</a>
           <code v-else>{{ row.source_path }}</code>
         </small>
       </div>
     </div>
-    <details :open="!!result.failures.length"><summary>检索范围 · {{ result.failures.length }} 项未能读取</summary>
+    <details :open="!!result.failures.length"><summary>Source coverage · {{ result.failures.length }} unavailable</summary>
       <ul><li v-for="path in result.checked" :key="path">{{ path }}</li></ul>
       <p v-for="f in result.failures" :key="f.model_id + f.path">{{ f.model_id }} · {{ f.path }} · {{ SOURCE_STATUS_LABEL[f.reason] }} {{ f.detail }}</p>
     </details>
@@ -126,9 +165,11 @@ function focusEvidence(id: string) { document.getElementById(id)?.scrollIntoView
 </template>
 <style scoped>
 .verify-form,.report header { display:flex; flex-wrap:wrap; align-items:end; gap:1rem; }
-.verify-form label:not(.online) { flex:1 1 240px; display:grid; gap:.3rem; }
+.verify-model-field { flex:1 1 240px; }
 .online { display:flex; align-items:center; gap:.4rem; }
-.online input { width:auto; }
+.online input { width:auto; height:auto; }
+.source-options { display:grid; gap:.4rem; max-width:22rem; }
+.assisted { margin:1rem 0; padding:1rem; background:var(--card); border-left:3px solid var(--accent); }
 .batch,.report { margin:1rem 0; }
 .batch input { width:6em; }
 summary { cursor:pointer; }

@@ -16,10 +16,10 @@ router = APIRouter(prefix="/api", tags=["catalog"])
 
 @router.get("/models", response_model=ItemList[ModelSummary])
 def list_models(
-    q: str | None = Query(default=None, description="按模型名称模糊搜索"),
+    q: str | None = Query(default=None, description="Search by model ID substring."),
     snapshot_id: str | None = Query(default=None),
-    family: str | None = Query(default=None, description="按家族过滤，取自派生数据"),
-    include_ghost: bool = Query(default=True, description="是否包含属性未收录的占位节点"),
+    family: str | None = Query(default=None, description="Filter by inferred family."),
+    include_ghost: bool = Query(default=True, description="Include models represented only by an ID."),
     sort: service.CatalogSort = "downloads",
     ascending: bool = False,
     page: int = Query(default=1, ge=1),
@@ -61,7 +61,7 @@ def catalog_trends(
 
 @router.get("/model", response_model=service.CatalogDetail)
 def get_model(
-    model_id: str = Query(..., description="完整模型 ID，含斜杠，前端需 URL 编码"),
+    model_id: str = Query(..., description="Full model ID. URL-encode any slash in the query."),
     snapshot_id: str | None = Query(default=None),
     conn: sqlite3.Connection = Depends(get_conn),
 ) -> service.CatalogDetail:

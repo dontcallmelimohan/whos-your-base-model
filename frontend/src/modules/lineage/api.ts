@@ -1,5 +1,5 @@
 import { api, buildQuery } from '@/shared/api'
-import type { ItemList, ModelSummary, RelationType } from '@/shared/types'
+import type { RelationType } from '@/shared/types'
 
 export type Direction = 'upstream' | 'downstream' | 'both'
 
@@ -58,8 +58,5 @@ export const fetchGraph = (params: GraphFilters & {
   limit?: number
 }) => api<GraphResponse>(`/api/graph${buildQuery(params)}`)
 
-export const fetchDownstream = (params: GraphFilters & { after?: string }) =>
+export const fetchDownstream = (params: GraphFilters & { after?: string; page_size?: number }) =>
   api<DownstreamPage>(`/api/graph/downstream${buildQuery(params)}`)
-
-export const searchModels = (q: string, snapshot_id?: string) =>
-  api<ItemList<ModelSummary>>(`/api/models${buildQuery({ q, snapshot_id, page_size: 8 })}`)

@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import json
 import sqlite3
 
 from fastapi import APIRouter, Depends, Query
@@ -13,6 +12,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
 from modules.evidence.verification import batch, runs, service
+from modules.evidence.retrieval.deepseek import settings
 from shared.errors import not_found
 from shared import graph_read
 from shared.contracts import (
@@ -49,8 +49,15 @@ def candidates_summary(
 
 
 @router.get("/relations/{relation_id}", response_model=RelationDetail)
-def get_relation(relation_id: str, conn: sqlite3.Connection = Depends(get_conn)) -> RelationDetail:
-    return service.relation_detail(conn, relation_id)
+def get_relation(relation_id: str, snapshot_id: str | None = None,
+                 conn: sqlite3.Connection = Depends(get_conn)) -> RelationDetail:
+    return service.relation_detail(conn, relation_id, snapshot_id)
+
+
+@router.get("/relations/{relation_id}/verification")
+def relation_verification(relation_id: str, snapshot_id: str | None = None,
+                          conn: sqlite3.Connection = Depends(get_conn)):
+    return runs.latest_for_relation(conn, snapshot_id, relation_id)
 
 
 @router.post("/relations/{relation_id}/reviews", response_model=RelationDetail)
@@ -69,6 +76,12 @@ class VerificationQuery(BaseModel):
     parent_id: str | None = None
     relation_id: str | None = None
     online: bool = True
+    use_llm: bool = False
+
+
+@router.get("/evidence/deepseek")
+def deepseek_status():
+    return settings()
 
 
 class BatchQuery(BaseModel):
@@ -96,5 +109,5 @@ def latest_run(model_id: str, snapshot_id: str | None = None, parent_id: str | N
 def read_run(run_id: int, conn: sqlite3.Connection = Depends(get_conn)):
     row = conn.execute("SELECT result FROM verification_runs WHERE id=?", (run_id,)).fetchone()
     if not row:
-        raise not_found("核验记录不存在")
-    return json.loads(row[0])
+        raise not_found("Verification run not found.")
+    return runs.stored_report(row[0])

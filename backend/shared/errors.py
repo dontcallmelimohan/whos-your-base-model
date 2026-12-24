@@ -63,7 +63,7 @@ def install_error_handlers(app: FastAPI) -> None:
     async def _validation(_: Request, exc: RequestValidationError) -> JSONResponse:
         return JSONResponse(
             status_code=400,
-            content=_body("invalid_parameter", "请求参数不合法", exc.errors()),
+            content=_body("invalid_parameter", "Invalid request parameters.", exc.errors()),
         )
 
     @app.exception_handler(StarletteHTTPException)

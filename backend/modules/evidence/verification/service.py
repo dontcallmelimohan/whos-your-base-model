@@ -38,7 +38,7 @@ def list_candidates(
     page_size: int = 20,
 ) -> tuple[list[CandidateItem], int]:
     if status and status not in ("pending", *DECISIONS):
-        raise invalid("status 不合法", {"allowed": ["pending", *DECISIONS]})
+        raise invalid("Invalid relation status.", {"allowed": ["pending", *DECISIONS]})
 
     where = "r.snapshot_id = ? AND r.origin = 'candidate'"
     params: list[object] = [snapshot_id]
@@ -59,10 +59,12 @@ def list_candidates(
     return [_candidate(row, int(row["ev"])) for row in rows], total
 
 
-def relation_detail(conn: sqlite3.Connection, relation_id: str) -> RelationDetail:
+def relation_detail(
+    conn: sqlite3.Connection, relation_id: str, snapshot_id: str | None = None
+) -> RelationDetail:
     row = conn.execute("SELECT * FROM relations WHERE id = ?", (relation_id,)).fetchone()
-    if row is None:
-        raise not_found(f"关系不存在: {relation_id}")
+    if row is None or (snapshot_id and row["snapshot_id"] != snapshot_id):
+        raise not_found(f"Relation not found: {relation_id}")
 
     evidence = [
         EvidenceItem(
@@ -105,13 +107,13 @@ def add_review(
     reviewer: str | None,
 ) -> RelationDetail:
     if decision not in DECISIONS:
-        raise invalid("decision 只能是 confirmed / rejected / unknown", {"allowed": list(DECISIONS)})
+        raise invalid("Decision must be confirmed, rejected, or unknown.", {"allowed": list(DECISIONS)})
 
     row = conn.execute("SELECT * FROM relations WHERE id = ?", (relation_id,)).fetchone()
     if row is None:
-        raise not_found(f"关系不存在: {relation_id}")
+        raise not_found(f"Relation not found: {relation_id}")
     if row["origin"] != "candidate":
-        raise invalid("基线声明关系不可核验，只有候选关系需要人工判断")
+        raise invalid("Manual review is available only for candidate relations.")
 
     if decision == "confirmed":
         from .runs import verify
@@ -124,7 +126,7 @@ def add_review(
                                (relation_id,)).fetchone()
         if not current or not current["publishable"]:
             conn.rollback()
-            raise invalid("此候选缺少无冲突且与快照对齐的直接证据")
+            raise invalid("The candidate lacks unambiguous, snapshot-aligned evidence.")
 
     conn.execute(
         "INSERT INTO reviews (relation_id, decision, note, reviewer) VALUES (?, ?, ?, ?)",

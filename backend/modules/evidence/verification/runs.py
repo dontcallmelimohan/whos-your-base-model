@@ -6,18 +6,50 @@ from shared.errors import invalid, not_found
 from ..retrieval.pipeline import retrieve
 
 
-def verify(conn, snapshot_id=None, model_id=None, parent_id=None, relation_id=None, online=False):
+_LEGACY_VERDICT_TEXT = {
+    "直接上游、关系类型或肯定与否在来源间不一致": "Sources disagree on the direct parent, relation type, or whether the relation holds.",
+    "原文明确否认该关系或指向另一直接上游": "A source explicitly refutes the relation or identifies a different direct parent.",
+    "原文或配置明确给出直接上游和衍生方式": "A source explicitly identifies the direct parent and relation type.",
+    "；部分来源未能读取，暂缓入图": " Some sources were unavailable, so the edge was excluded.",
+    "来源未能读取": "A source could not be read.",
+    "缺少独立且方向、类型明确的证据": "No independent evidence establishes the direction and relation type.",
+    "已查来源中未定位到直接上游证据": "The inspected sources contain no direct-parent evidence.",
+}
+
+
+def stored_report(raw: str) -> dict:
+    report = json.loads(raw)
+    for relation in report.get("relations", ()):
+        if reason := relation.get("reason"):
+            for source, english in _LEGACY_VERDICT_TEXT.items():
+                reason = reason.replace(source, english)
+            relation["reason"] = reason
+    legacy_failures = {
+        "本地未收录正文或配置": "No local model-card text or configuration.",
+        "无效的仓库 ID": "Invalid repository ID.",
+        "缺少仓库提交 SHA": "Repository commit SHA is unavailable.",
+        "文件超过 2 MiB": "File exceeds 2 MiB.",
+        "模型卡 YAML 未闭合": "Model-card YAML is unterminated.",
+        "元数据不是映射": "The metadata must be a mapping.",
+    }
+    for failure in report.get("failures", ()):
+        if failure.get("detail") in legacy_failures:
+            failure["detail"] = legacy_failures[failure["detail"]]
+    return report
+
+
+def verify(conn, snapshot_id=None, model_id=None, parent_id=None, relation_id=None, online=False, use_llm=False):
     if relation_id:
         edge = conn.execute("SELECT * FROM relations WHERE id=?", (relation_id,)).fetchone()
         if not edge:
-            raise not_found("关系不存在")
+            raise not_found("Relation not found.")
         if ((snapshot_id and edge["snapshot_id"] != snapshot_id)
                 or (model_id and model_id != edge["child_id"]) or (parent_id and parent_id != edge["parent_id"])):
-            raise invalid("关系与指定快照或模型不一致")
+            raise invalid("The relation does not match the given snapshot or model.")
         snapshot_id, model_id, parent_id = edge["snapshot_id"], edge["child_id"], edge["parent_id"]
     if not model_id:
-        raise invalid("需要 model_id 或 relation_id")
-    result = retrieve(conn, snapshot_id, model_id, parent_id, online)
+        raise invalid("Provide model_id or relation_id.")
+    result = retrieve(conn, snapshot_id, model_id, parent_id, online, use_llm)
     if relation_id:
         result["relations"] = [d for d in result["relations"] if d["relation_id"] == relation_id]
     sid = result["snapshot_id"]
@@ -72,9 +104,21 @@ def latest(conn, snapshot_id, model_id, parent_id=None):
     row = conn.execute(sql + " ORDER BY id DESC LIMIT 1", params).fetchone()
     if not row:
         return None
-    result = json.loads(row[0])
+    result = stored_report(row[0])
     if parent_id:
         result["relations"] = [d for d in result["relations"] if d["parent_id"] == parent_id]
         if not result["relations"]:
             return None
     return result
+
+
+def latest_for_relation(conn, snapshot_id, relation_id):
+    edge = conn.execute("SELECT snapshot_id FROM relations WHERE id=?", (relation_id,)).fetchone()
+    if edge is None or (snapshot_id and edge["snapshot_id"] != snapshot_id):
+        raise not_found("Relation not found in this snapshot.")
+    row = conn.execute("""
+        SELECT r.result FROM verification_decisions d
+        JOIN verification_runs r ON r.id=d.run_id
+        WHERE d.relation_id=? AND r.snapshot_id=?
+    """, (relation_id, edge["snapshot_id"])).fetchone()
+    return stored_report(row["result"]) if row else None

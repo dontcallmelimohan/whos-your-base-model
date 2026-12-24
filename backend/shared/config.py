@@ -37,9 +37,9 @@ def modeltree_dir() -> Path:
     return Path(os.getenv("PLATFORM_MODELTREE", REPO_ROOT / "model-family-tree-main"))
 
 
-# ---- 服务端硬上限（方案 F3：默认一层、最多两层、默认 100 节点）----
+# ---- 服务端硬上限（默认一层、最多五层、默认 100 节点）----
 MAX_PAGE_SIZE = 100
-MAX_DEPTH = 2
+MAX_DEPTH = 5
 MAX_GRAPH_NODES = 200
 DEFAULT_GRAPH_NODES = 100
 

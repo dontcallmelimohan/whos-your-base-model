@@ -2,7 +2,7 @@
 
 > 2026-11-23 · 对应分工 v5。改动这里要同步：
 > `backend/modules/evidence/retrieval/`、`verification/`、
-> `frontend/src/modules/evidence/fields.ts` 与 `docs/CONTRACTS.md`。
+> `frontend/src/shared/evidenceFields.ts` 与 `docs/CONTRACTS.md`。
 
 任务 3 产出**候选和证据**，任务 4 产出**判定、核验记录和入图状态**。
 两边只通过下面这些字段交接，不直接改对方的代码。
@@ -34,7 +34,7 @@
 ### 1.3 检索记录（来源范围与失败）
 
 任务 3 还要交出「查过哪些来源、哪些打不开」，字段与前端
-`fields.ts` 的 `RetrievalRecord` 对齐：
+`evidenceFields.ts` 的 `RetrievalRecord` 对齐：
 
 ```json
 {
@@ -142,7 +142,7 @@
 | 判定词汇与入口 | `backend/modules/evidence/verification/judge.py` |
 | 候选查询、复核记录 | `backend/modules/evidence/verification/service.py` |
 | 批处理入口 | `backend/modules/evidence/verification/batch.py` |
-| 前端字段与文案 | `frontend/src/modules/evidence/fields.ts` |
+| 前端字段与文案 | `frontend/src/shared/evidenceFields.ts` |
 | 接口契约 | `docs/CONTRACTS.md` 第 7、8 节 |
 
 ## 7. 待定（需四人同意后改冻结层）
@@ -155,3 +155,11 @@ v5 要求「单模型 / 单条边核验入口」和「核验结论查询」，�
 
 落地前先在群里过一遍，补进 `shared/contracts.py`、`shared/types.ts` 和
 `docs/CONTRACTS.md` 再写实现。
+
+## 可选的第三级证据检索
+
+`GET /api/evidence/deepseek` 只返回配置状态与模型名称。单次 `POST /api/verifications` 可传 `use_llm: true`，默认关闭，独立于 Hugging Face 补查参数 `online`。批量核验和普通检索不调用 DeepSeek。
+
+启用后核验报告增加 `llm` 字段，其中包括 `model`、`status`、`excerpts`、`rejected` 与 `hints`。系统只处理当前子模型的文档片段。候选必须能在指定编号的原始片段中逐字匹配，包含完整且有效的上游 ID。路径、行号与版本由本地来源提供。重查历史记录不会重新请求服务商。
+
+引用匹配只能说明这段文字存在。辅助提示与四类规则判定分开保存，不进入候选、许可判定、补边或差分计算。服务异常时只保留状态和可选的 HTTP 状态码，不保留上游响应正文。

@@ -5,6 +5,8 @@ from datetime import date
 
 from pydantic import BaseModel
 
+from shared import graph_read
+
 
 class FamilySeries(BaseModel):
     family: str
@@ -27,13 +29,13 @@ def snapshot_trends(conn, snapshot) -> SnapshotTrends:
         f"{index // 12:04d}-{index % 12 + 1:02d}"
         for index in range(end_index - 23, end_index + 1)
     ]
-    rows = conn.execute("""
+    rows = conn.execute(f"""
         WITH children AS (
             SELECT DISTINCT p.family, r.child_id, strftime('%Y-%m', c.created) AS month
             FROM relations r
             JOIN models p ON p.snapshot_id = r.snapshot_id AND p.model_id = r.parent_id
             LEFT JOIN models c ON c.snapshot_id = r.snapshot_id AND c.model_id = r.child_id
-            WHERE r.snapshot_id = ? AND r.is_baseline = 1 AND r.child_id <> r.parent_id
+            WHERE r.snapshot_id = ? AND {graph_read.view_filter("declared", "r")} AND r.child_id <> r.parent_id
               AND p.family <> ''
               AND (date(c.created) IS NULL OR date(c.created) <= ?)
         )

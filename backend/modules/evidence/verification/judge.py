@@ -21,18 +21,18 @@ def judge(parent, kind, claims, evidence, aligned, unavailable=False, mentioned=
 
     reason_code = None
     if ((positives or declared) and opposing) or ((positives or declared) and negatives):
-        verdict, reason = "conflict", "直接上游、关系类型或肯定与否在来源间不一致"
+        verdict, reason = "conflict", "Sources disagree on the direct parent, relation type, or whether the relation holds."
     elif negatives or (opposing and not own and kind != "merge"):
-        verdict, reason = "refute", "原文明确否认该关系或指向另一直接上游"
+        verdict, reason = "refute", "A source explicitly refutes the relation or identifies a different direct parent."
     elif positives:
-        verdict, reason = "support", "原文或配置明确给出直接上游和衍生方式"
+        verdict, reason = "support", "A source explicitly identifies the direct parent and relation type."
         if unavailable:
-            reason += "；部分来源未能读取，暂缓入图"
+            reason += " Some sources were unavailable, so the edge was excluded."
     else:
         verdict = "insufficient"
         reason_code = "unreachable" if unavailable else "ambiguous" if own or mentioned else "not_found"
-        reason = {"unreachable": "来源未能读取", "ambiguous": "缺少独立且方向、类型明确的证据",
-                  "not_found": "已查来源中未定位到直接上游证据"}[reason_code]
+        reason = {"unreachable": "A source could not be read.", "ambiguous": "No independent evidence establishes the direction and relation type.",
+                  "not_found": "The inspected sources contain no direct-parent evidence."}[reason_code]
     selected = sorted(set(own + (opposing if verdict in ("conflict", "refute") else [])))
     aligned_positive = [i for i in positives if aligned(claims[i].doc.revision)]
     version_aligned = bool(aligned_positive) if positives else (
